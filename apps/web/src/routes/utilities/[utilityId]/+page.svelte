@@ -11,6 +11,15 @@
 
   let billsGrid = $state<ReturnType<typeof UtilityBillsGrid>>()
   let currentMonthHasBill = $state(false)
+  let currentMonthIsCovered = $state(false)
+
+  const billActionLabel = $derived(
+    currentMonthIsCovered
+      ? 'This month is covered by another bill'
+      : currentMonthHasBill
+        ? "Edit this month's bill"
+        : "Add this month's bill"
+  )
 
   function editOrAddBill() {
     billsGrid?.openCurrentMonthBill()
@@ -23,8 +32,9 @@
       <IconActionButton
         variant="primary"
         size="lg"
-        label={currentMonthHasBill ? "Edit this month's bill" : "Add this month's bill"}
+        label={billActionLabel}
         path={mdiPlus}
+        disabled={currentMonthIsCovered}
         onclick={editOrAddBill}
       />
     {/snippet}
@@ -32,6 +42,7 @@
       <UtilityBillsGrid
         bind:this={billsGrid}
         bind:currentMonthHasBill
+        bind:currentMonthIsCovered
         utility={item as Utility}
         onChanged={refresh}
       />

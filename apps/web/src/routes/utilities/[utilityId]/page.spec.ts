@@ -87,4 +87,28 @@ describe('Utility detail page', () => {
 
     expect(await screen.findByRole('button', { name: 'Save changes' })).toBeInTheDocument()
   })
+
+  it('disables the header action when the current month is only covered by another bill', async () => {
+    const now = new Date()
+    const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+    vi.mocked(utilitiesApi.getUtilityBills).mockResolvedValueOnce({
+      bills: [],
+      monthlyShares: [
+        {
+          year: now.getFullYear(),
+          month: now.getMonth() + 1,
+          amount: 30,
+          billYear: previous.getFullYear(),
+          billMonth: previous.getMonth() + 1,
+        },
+      ],
+    })
+    render(UtilityDetailPage)
+    await screen.findByRole('heading', { name: 'Electricity' })
+
+    const button = await screen.findByRole('button', {
+      name: 'This month is covered by another bill',
+    })
+    expect(button).toBeDisabled()
+  })
 })

@@ -31,9 +31,18 @@
     /** Bindable: whether the current calendar month already has a bill, so the
         page header can label its action "Add" or "Edit" to match what happens. */
     currentMonthHasBill?: boolean
+    /** Bindable: whether the current month is only covered by a share of
+        another month's bill (no row of its own), so the header action must stay
+        disabled - adding there would create an overlapping bill. */
+    currentMonthIsCovered?: boolean
   }
 
-  let { utility, onChanged, currentMonthHasBill = $bindable(false) }: Props = $props()
+  let {
+    utility,
+    onChanged,
+    currentMonthHasBill = $bindable(false),
+    currentMonthIsCovered = $bindable(false),
+  }: Props = $props()
 
   let bills = $state<UtilityBill[]>([])
   let monthlyShares = $state<UtilityMonthlyShare[]>([])
@@ -55,9 +64,11 @@
     formYear !== null && formMonth !== null ? monthYearLabel(formYear, formMonth) : ''
   )
   const currentMonthBill = $derived(billFor(...currentMonthParts()))
+  const currentMonthShare = $derived(shareFor(...currentMonthParts()))
 
   $effect(() => {
     currentMonthHasBill = currentMonthBill !== undefined
+    currentMonthIsCovered = currentMonthBill === undefined && currentMonthShare !== undefined
   })
 
   onMount(load)
