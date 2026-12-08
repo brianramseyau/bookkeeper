@@ -121,6 +121,16 @@
     formOpen = true
   }
 
+  /**
+   * Open the add-bill sheet for the current calendar month. Exposed for the
+   * detail page header's primary action (`bind:this`), so adding a bill
+   * doesn't require first finding its month's row menu.
+   */
+  export function openAddForCurrentMonth() {
+    const now = new Date()
+    openAdd(now.getFullYear(), now.getMonth() + 1)
+  }
+
   function openEdit(year: number, month: number) {
     formYear = year
     formMonth = month

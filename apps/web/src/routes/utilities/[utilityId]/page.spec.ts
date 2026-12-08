@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/svelte'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { monthYearLabel } from '$lib/format'
 import UtilityDetailPage from './+page.svelte'
 
 vi.mock('$app/state', () => ({ page: { params: { utilityId: '3' } } }))
@@ -43,5 +45,17 @@ describe('Utility detail page', () => {
 
     expect(await screen.findByRole('heading', { name: 'Electricity' })).toBeInTheDocument()
     expect(await screen.findByText('Bills by financial year')).toBeInTheDocument()
+  })
+
+  it('opens the add-bill sheet for the current month from the page header', async () => {
+    render(UtilityDetailPage)
+    await screen.findByRole('heading', { name: 'Electricity' })
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: 'Add bill' }))
+
+    const now = new Date()
+    const label = monthYearLabel(now.getFullYear(), now.getMonth() + 1)
+    expect(await screen.findByRole('button', { name: `Add ${label} bill` })).toBeInTheDocument()
   })
 })
