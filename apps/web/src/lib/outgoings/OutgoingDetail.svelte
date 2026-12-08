@@ -34,11 +34,15 @@
   interface Props {
     adapter: OutgoingAdapter<OutgoingRecord>
     id: number
+    /** A page-specific primary action for the page header, rendered in the
+        existing actions slot alongside the actions menu (e.g. Utilities'
+        "Add bill" plus). */
+    headerAction?: Snippet
     /** A page-specific section below the shared ones (e.g. Utilities' FY grid, Expenses' budget breakdown). Receives the item and a refresh callback for when a change there alters the shared figures. */
     extra?: Snippet<[item: OutgoingRecord, refresh: () => Promise<void>]>
   }
 
-  let { adapter, id, extra }: Props = $props()
+  let { adapter, id, headerAction, extra }: Props = $props()
 
   let item = $state<OutgoingRecord | null>(null)
   let trend = $state<OutgoingTrend | null>(null)
@@ -211,6 +215,7 @@
 {:else if item}
   <PageHeader title={item.name} back={{ href: listHref, label: adapter.title }}>
     {#snippet actions()}
+      {@render headerAction?.()}
       <ActionMenu label={item ? `Actions for ${item.name}` : 'Actions'} actions={itemMenuActions} />
     {/snippet}
   </PageHeader>

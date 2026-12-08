@@ -28,9 +28,21 @@
     utility: Utility
     /** Called after any bill change, so the detail's trend/stats refresh too. */
     onChanged: () => Promise<void>
+    /** Bindable: whether the current calendar month already has a bill, so the
+        page header can label its action "Add" or "Edit" to match what happens. */
+    currentMonthHasBill?: boolean
+    /** Bindable: whether the current month is only covered by a share of
+        another month's bill (no row of its own), so the header action must stay
+        disabled - adding there would create an overlapping bill. */
+    currentMonthIsCovered?: boolean
   }
 
-  let { utility, onChanged }: Props = $props()
+  let {
+    utility,
+    onChanged,
+    currentMonthHasBill = $bindable(false),
+    currentMonthIsCovered = $bindable(false),
+  }: Props = $props()
 
   let bills = $state<UtilityBill[]>([])
   let monthlyShares = $state<UtilityMonthlyShare[]>([])
@@ -51,6 +63,13 @@
   const formMonthLabel = $derived(
     formYear !== null && formMonth !== null ? monthYearLabel(formYear, formMonth) : ''
   )
+  const currentMonthBill = $derived(billFor(...currentMonthParts()))
+  const currentMonthShare = $derived(shareFor(...currentMonthParts()))
+
+  $effect(() => {
+    currentMonthHasBill = currentMonthBill !== undefined
+    currentMonthIsCovered = currentMonthBill === undefined && currentMonthShare !== undefined
+  })
 
   onMount(load)
 
@@ -119,6 +138,20 @@
     formMonth = month
     formError = null
     formOpen = true
+  }
+
+  function currentMonthParts(): [year: number, month: number] {
+    const now = new Date()
+    return [now.getFullYear(), now.getMonth() + 1]
+  }
+
+  /**
+   * Open the current calendar month's bill form. Exposed for the detail page
+   * header's primary action (`bind:this`) - it adds when the month is empty
+   * and edits when it already has a bill, matching the header's label.
+   */
+  export function openCurrentMonthBill() {
+    openAdd(...currentMonthParts())
   }
 
   function openEdit(year: number, month: number) {
