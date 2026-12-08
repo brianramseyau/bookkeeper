@@ -10,9 +10,10 @@
   const utilityId = $derived(Number(page.params.utilityId))
 
   let billsGrid = $state<ReturnType<typeof UtilityBillsGrid>>()
+  let currentMonthHasBill = $state(false)
 
-  function addBill() {
-    billsGrid?.openAddForCurrentMonth()
+  function editOrAddBill() {
+    billsGrid?.openCurrentMonthBill()
   }
 </script>
 
@@ -22,13 +23,18 @@
       <IconActionButton
         variant="primary"
         size="lg"
-        label="Add bill"
+        label={currentMonthHasBill ? "Edit this month's bill" : "Add this month's bill"}
         path={mdiPlus}
-        onclick={addBill}
+        onclick={editOrAddBill}
       />
     {/snippet}
     {#snippet extra(item, refresh)}
-      <UtilityBillsGrid bind:this={billsGrid} utility={item as Utility} onChanged={refresh} />
+      <UtilityBillsGrid
+        bind:this={billsGrid}
+        bind:currentMonthHasBill
+        utility={item as Utility}
+        onChanged={refresh}
+      />
     {/snippet}
   </OutgoingDetail>
 {/key}

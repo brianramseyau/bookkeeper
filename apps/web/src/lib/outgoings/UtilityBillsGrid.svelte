@@ -28,9 +28,12 @@
     utility: Utility
     /** Called after any bill change, so the detail's trend/stats refresh too. */
     onChanged: () => Promise<void>
+    /** Bindable: whether the current calendar month already has a bill, so the
+        page header can label its action "Add" or "Edit" to match what happens. */
+    currentMonthHasBill?: boolean
   }
 
-  let { utility, onChanged }: Props = $props()
+  let { utility, onChanged, currentMonthHasBill = $bindable(false) }: Props = $props()
 
   let bills = $state<UtilityBill[]>([])
   let monthlyShares = $state<UtilityMonthlyShare[]>([])
@@ -51,6 +54,11 @@
   const formMonthLabel = $derived(
     formYear !== null && formMonth !== null ? monthYearLabel(formYear, formMonth) : ''
   )
+  const currentMonthBill = $derived(billFor(...currentMonthParts()))
+
+  $effect(() => {
+    currentMonthHasBill = currentMonthBill !== undefined
+  })
 
   onMount(load)
 
@@ -121,14 +129,18 @@
     formOpen = true
   }
 
-  /**
-   * Open the add-bill sheet for the current calendar month. Exposed for the
-   * detail page header's primary action (`bind:this`), so adding a bill
-   * doesn't require first finding its month's row menu.
-   */
-  export function openAddForCurrentMonth() {
+  function currentMonthParts(): [year: number, month: number] {
     const now = new Date()
-    openAdd(now.getFullYear(), now.getMonth() + 1)
+    return [now.getFullYear(), now.getMonth() + 1]
+  }
+
+  /**
+   * Open the current calendar month's bill form. Exposed for the detail page
+   * header's primary action (`bind:this`) - it adds when the month is empty
+   * and edits when it already has a bill, matching the header's label.
+   */
+  export function openCurrentMonthBill() {
+    openAdd(...currentMonthParts())
   }
 
   function openEdit(year: number, month: number) {
