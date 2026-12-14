@@ -6,6 +6,7 @@ import OutgoingLineEditSheet, { type OutgoingLineEditTarget } from './OutgoingLi
 function makeLine(overrides: Partial<StandardMonthLine> = {}): StandardMonthLine {
   return {
     key: 'utility-1',
+    bucket: 'expense',
     label: 'Electricity',
     projected: 100,
     actual: 110,

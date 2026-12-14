@@ -12,6 +12,17 @@ export default class Expense extends ExpenseSchema {
   declare budgetItems: HasMany<typeof ExpenseBudgetItem>
 
   /**
+   * The DB column defaults to 'expense', but Lucid doesn't hydrate DB-side
+   * defaults back onto a freshly created model - without this, the create
+   * response would omit `bucket` until the row was fetched again.
+   */
+  @beforeCreate()
+  static assignDefaultBucket(expense: Expense) {
+    if (expense.$attributes.bucket !== undefined) return
+    expense.bucket = 'expense'
+  }
+
+  /**
    * Expenses are created from several places (the UI's "add expense" form,
    * findOrCreate calls during xlsx import) that don't specify a sortOrder -
    * without this they'd all silently default to the column's DB default of

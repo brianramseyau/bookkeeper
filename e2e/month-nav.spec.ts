@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test'
 
-// The month picker shares one session store across Dashboard and Monthly (the
+// The month picker shares one session store across Monthly and Dashboard (the
 // app shell owns the state + URL sync; each page renders the control), so
 // stepping it on one page and navigating to the other must keep the same month
 // rather than resetting to the current one.
-test('the month picker persists across Dashboard and Monthly', async ({ page }) => {
+test('the month picker persists across Monthly and Dashboard', async ({ page }) => {
   await page.goto('/')
 
   // The picker's compact heading is the shared month control on both pages.
@@ -25,21 +25,25 @@ test('the month picker persists across Dashboard and Monthly', async ({ page }) 
   expect(steppedYear).toBeTruthy()
   expect(steppedMonth).toBeTruthy()
 
-  // Navigate via the real nav link - a plain link with no query params.
-  await page.getByRole('link', { name: 'Monthly', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/monthly/)
+  // Dashboard now lives in the account/More menu - a plain menu link with no
+  // query params.
+  await page.getByRole('button', { name: /^Account menu for/ }).click()
+  await page.getByRole('menuitem', { name: 'Dashboard' }).click()
+  await expect(page).toHaveURL(
+    new RegExp(`127\\.0\\.0\\.1:\\d+/dashboard\\?year=${steppedYear}&month=${steppedMonth}$`)
+  )
   await expect(page.getByRole('heading', { name: exactStepped })).toBeVisible()
 
-  // And back, still the same month, now with the year/month params retained.
-  await page.getByRole('link', { name: 'Dashboard', exact: true }).first().click()
+  // And back to Monthly via the real nav link, still the same month.
+  await page.getByRole('link', { name: 'Monthly', exact: true }).first().click()
   await expect(page).toHaveURL(
-    new RegExp(`localhost:\\d+/\\?year=${steppedYear}&month=${steppedMonth}$`)
+    new RegExp(`127\\.0\\.0\\.1:\\d+/\\?year=${steppedYear}&month=${steppedMonth}$`)
   )
   await expect(page.getByRole('heading', { name: exactStepped })).toBeVisible()
 })
 
 test('a shared ?year=&month= link opens that month', async ({ page }) => {
-  await page.goto('/monthly?year=2024&month=2')
+  await page.goto('/?year=2024&month=2')
 
   await expect(page.getByRole('heading', { name: /^February 2024$/ })).toBeVisible()
 })

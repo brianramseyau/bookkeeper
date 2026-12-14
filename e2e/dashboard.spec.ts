@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('shows the dashboard with the two-zone snapshot and upcoming bills', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/dashboard')
 
   await expect(page).toHaveTitle(/Dashboard · Bookkeeper/)
   await expect(page.getByRole('heading', { name: /welcome, jordan/i })).toBeVisible()

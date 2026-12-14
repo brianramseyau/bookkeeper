@@ -24,18 +24,19 @@
   // aligned with the page below it. Routes never set their own max-width
   // (see DESIGN.md), so a wider route is added here.
   const DEFAULT_WIDTH = 'max-w-5xl'
-  const ROUTE_WIDTHS: Record<string, string> = { '': 'max-w-7xl' }
+  const ROUTE_WIDTHS: Record<string, string> = { dashboard: 'max-w-7xl' }
   const shellWidth = $derived(ROUTE_WIDTHS[page.url.pathname.split('/')[1] ?? ''] ?? DEFAULT_WIDTH)
 
-  // Dashboard, Monthly and Income each answer a distinct question in
-  // DESIGN.md's screen table and stay top-level; Bills/Subscriptions/
-  // Expenses/Utilities all answer the same one ("what do we pay for?"), so
-  // they're grouped behind OutgoingsMenu instead of four more flat links.
+  // Monthly is the default screen. Income and Wealth answer distinct
+  // questions and stay top-level; Bills/Subscriptions/Expenses/Utilities all
+  // answer the same one ("what do we pay for?"), so they're grouped behind
+  // OutgoingsMenu instead of four more flat links. Dashboard moved into the
+  // account/More menu.
   const navLinks = [
-    { href: '/', label: 'Dashboard' },
-    { href: '/monthly', label: 'Monthly' },
+    { href: '/', label: 'Monthly' },
     { href: '/income', label: 'Income' },
   ]
+  const wealthActive = $derived(isRouteActive(page.url.pathname, '/wealth'))
 
   // The global month picker is shown on the screens whose content is keyed
   // to a single month (Dashboard and Monthly) - not on Income (keyed to a
@@ -44,7 +45,7 @@
   // (and the URL sync below) rather than each page, so stepping the month on
   // Dashboard and navigating to Monthly keeps the same month; each page
   // still renders the `MonthNavHeader` control itself.
-  const MONTH_ROUTES = new Set(['', 'monthly'])
+  const MONTH_ROUTES = new Set(['', 'dashboard'])
   const routeSegment = $derived(page.url.pathname.split('/')[1] ?? '')
   const showMonthPicker = $derived(MONTH_ROUTES.has(routeSegment))
 
@@ -160,6 +161,16 @@
             </a>
           {/each}
           <OutgoingsMenu />
+          <a
+            href="/wealth"
+            aria-current={wealthActive ? 'page' : undefined}
+            class={[
+              'text-sm font-medium whitespace-nowrap transition-colors',
+              wealthActive ? 'text-violet' : 'text-muted-ink hover:text-ink',
+            ]}
+          >
+            Wealth
+          </a>
         </div>
 
         <div class="flex-1"></div>

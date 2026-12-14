@@ -1,7 +1,10 @@
 import { api } from '$lib/api'
+import type { ExpenseBucket } from '$lib/expense-bucket'
 
 export interface StandardMonthLine {
   key: string
+  /** Spending / savings / investment. Wealth lines use the latter two. */
+  bucket: ExpenseBucket
   label: string
   /** null when this line isn't projected forward at all (a non-recurring expense only ever shows its actual). */
   projected: number | null
@@ -60,6 +63,12 @@ export interface StandardMonthResult {
     actualTotal: number
   }
   expenses: {
+    lines: StandardMonthLine[]
+    projectedTotal: number
+    actualTotal: number
+  }
+  /** Savings and investment contributions, presented together as "Wealth". */
+  wealth: {
     lines: StandardMonthLine[]
     projectedTotal: number
     actualTotal: number

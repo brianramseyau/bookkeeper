@@ -17,6 +17,7 @@ import {
 function makeLine(overrides: Partial<StandardMonthLine> = {}): StandardMonthLine {
   return {
     key: 'recurring-bill-1',
+    bucket: 'expense',
     label: 'Internet',
     projected: 80,
     actual: null,
@@ -184,6 +185,11 @@ describe('viewHref', () => {
 
   it('links an expense to its detail page', () => {
     expect(viewHref(makeLine({ key: 'expense-9' }))).toBe('/expenses/9')
+  })
+
+  it('links a wealth contribution to the Wealth detail page', () => {
+    expect(viewHref(makeLine({ key: 'expense-9', bucket: 'savings' }))).toBe('/wealth/9')
+    expect(viewHref(makeLine({ key: 'expense-10', bucket: 'investment' }))).toBe('/wealth/10')
   })
 
   it('is null for anything unrecognized', () => {

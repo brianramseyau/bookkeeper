@@ -10,6 +10,7 @@ import MonthlyUnifiedList from './MonthlyUnifiedList.svelte'
 function makeExpenseLine(overrides: Partial<StandardMonthLine> = {}): StandardMonthLine {
   return {
     key: 'utility-1',
+    bucket: 'expense',
     label: 'Electricity',
     projected: 100,
     actual: 110,

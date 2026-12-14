@@ -145,6 +145,7 @@ export class ExpensePaymentSchema extends BaseModel {
 
 export class ExpenseSchema extends BaseModel {
   static $columns = [
+    'bucket',
     'budgetAmount',
     'categoryId',
     'createdAt',
@@ -159,6 +160,8 @@ export class ExpenseSchema extends BaseModel {
     'updatedAt',
   ] as const
   $columns = ExpenseSchema.$columns
+  @column()
+  declare bucket: string
   @column()
   declare budgetAmount: number | null
   @column()

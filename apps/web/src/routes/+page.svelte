@@ -1,305 +1,565 @@
 <script lang="ts">
-  import { goto } from '$app/navigation'
   import { page } from '$app/state'
-  import { authState } from '$lib/stores/auth.svelte'
-  import { themeState } from '$lib/stores/theme.svelte'
   import { monthState } from '$lib/stores/month.svelte'
-  import { getDashboardSummary, type DashboardSummary } from '$lib/api/dashboard'
-  import { formatCurrency, formatDaysUntilDue, monthName, round2 } from '$lib/format'
-  import { ApiError } from '$lib/api'
-  import StatCard from '$lib/components/app/StatCard.svelte'
   import MonthNavHeader from '$lib/components/MonthNavHeader.svelte'
-  import NetPositionTrendChart from '$lib/components/NetPositionTrendChart.svelte'
-  import PieChart from '$lib/components/PieChart.svelte'
-  import CategoryBreakdownList from '$lib/components/CategoryBreakdownList.svelte'
-  import Card from '$lib/components/Card.svelte'
+  import { EditState } from '$lib/edit-state.svelte'
+  import {
+    getStandardMonth,
+    type StandardMonthResult,
+    type StandardMonthLine,
+    type StandardMonthIncomeLine,
+  } from '$lib/api/standard-month'
+  import { setMonthCarryover } from '$lib/api/month-carryover'
+  import {
+    listIncomeSources,
+    listIncomeEntries,
+    createIncomeEntry,
+    type IncomeSource,
+    type IncomeEntry,
+  } from '$lib/api/income'
+  import { upsertUtilityBill } from '$lib/api/utilities'
+  import {
+    listExpenseActuals,
+    createExpenseActual,
+    updateExpenseActual,
+    deleteExpenseActual,
+  } from '$lib/api/expense-actuals'
+  import { upsertExpensePayment } from '$lib/api/expenses'
+  import { upsertRecurringBillPayment } from '$lib/api/recurring-bills'
+  import { upsertSubscriptionPayment } from '$lib/api/subscriptions'
+  import { listUsers, type UserSummary } from '$lib/api/users'
+  import { ApiError } from '$lib/api'
+  import { lastDayOfMonthIso } from '$lib/standard-month-line'
+  import type { IncomeRow } from '$lib/income-rows'
+  import { buildUnifiedList } from '$lib/monthly-unified-list'
+  import { toast } from 'svelte-sonner'
+  import { confirmDestructive } from '$lib/components/app/confirmDestructive.svelte'
   import ErrorMessage from '$lib/components/ErrorMessage.svelte'
-  import PageHeader from '$lib/components/app/PageHeader.svelte'
+  import IconActionButton from '$lib/components/IconActionButton.svelte'
+  import { mdiPlus } from '@mdi/js'
   import LoadingSkeleton from '$lib/components/app/LoadingSkeleton.svelte'
+  import PageHeader from '$lib/components/app/PageHeader.svelte'
+  import type { IncomeEntryFormValues } from '$lib/components/IncomeEntryForm.svelte'
+  import MonthlyLogIncomeSheet from '$lib/components/monthly/MonthlyLogIncomeSheet.svelte'
+  import IncomeEntryEditRow, {
+    type IncomeEntryEditTarget,
+    type IncomeEntryEditValues,
+  } from '$lib/components/IncomeEntryEditRow.svelte'
+  import MonthSummary from '$lib/components/monthly/MonthSummary.svelte'
+  import MonthlyUnifiedList from '$lib/components/monthly/MonthlyUnifiedList.svelte'
+  import WealthContributionsCard from '$lib/components/monthly/WealthContributionsCard.svelte'
+  import OutgoingLineEditSheet, {
+    type OutgoingLineEditTarget,
+    type OutgoingLineEditValues,
+  } from '$lib/components/monthly/OutgoingLineEditSheet.svelte'
+  import CarryoverCard from '$lib/components/monthly/CarryoverCard.svelte'
 
   // Seed the shared month from explicit `?year=&month=` params on entry (a
-  // shared link, or the Dashboard's own chart click-through) before the first
+  // shared link, or the Dashboard chart's click-through) before the first
   // fetch below, so it opens on that month. A plain nav link carries none, so
   // the session's month carries over from wherever it was last set.
   monthState.syncFromUrl(page.url.search)
 
-  let data = $state<DashboardSummary | null>(null)
+  const year = $derived(monthState.year)
+  const month = $derived(monthState.month)
+  // The `year`-`month` the currently-rendered `data` belongs to. While a
+  // newly-selected month is still loading this lags behind the picker, so the
+  // old month's rows stay on screen but their mutation controls are disabled
+  // (see `stale`) - otherwise a Paid toggle could submit the previous month's
+  // line under the new month's year/month.
+  let dataKey = $state<string | null>(null)
+  const currentKey = $derived(`${year}-${month}`)
+  const stale = $derived(dataKey !== currentKey)
+  // Monotonic id for the latest month-data request (load/refreshMonth/
+  // refreshIncome). A response is applied only if it is still the latest, so
+  // an in-flight request for a month the user has since left - or one
+  // superseded by a newer request for the same month (A → B → A) - can't
+  // clobber the data the picker currently points at.
+  let requestSeq = 0
+  let data = $state<StandardMonthResult | null>(null)
+  let sources = $state<IncomeSource[]>([])
+  let entries = $state<IncomeEntry[]>([])
+  let users = $state<UserSummary[]>([])
   let loading = $state(true)
   let error = $state<string | null>(null)
 
-  // The month picker renders in this page but its state is the shared store,
-  // so re-fetch whenever it changes - a step made here, or one made on
-  // Monthly before navigating back. A monotonic id marks the latest request so
-  // a slow response for a month the user has since left (or superseded, e.g. an
-  // A → B → A sequence) is dropped rather than shown under the current heading.
-  let requestSeq = 0
+  const carryoverEdit = new EditState<true, { amount: number }>()
+
+  // Logging a new entry against the viewed month - see MonthlyLogIncomeSheet.
+  let logIncomeOpen = $state(false)
+  let loggingEntry = $state(false)
+  let logIncomeError = $state<string | null>(null)
+
+  // Backs both an existing entry's edit sheet and a placeholder pay date's
+  // "adjust before logging" sheet - see IncomeEntryEditRow.
+  let entryEditOpen = $state(false)
+  let entryEditTarget = $state<IncomeEntryEditTarget | null>(null)
+  let entryEditSubmitting = $state(false)
+  let entryEditError = $state<string | null>(null)
+
+  // The one-click accept path bypasses the sheet entirely - just ratifies
+  // the projected amount/date as-is, for the common case where what
+  // actually landed matches the projection exactly.
+  let acceptingPlaceholderKey = $state<string | null>(null)
+
+  // An outgoing line's monthly actual is edited in a sheet, never inline -
+  // see OutgoingLineEditSheet. The target is only known once an expense's
+  // actuals have been loaded (none / one / several choose the mode).
+  let expenseEditOpen = $state(false)
+  let expenseEditTarget = $state<OutgoingLineEditTarget | null>(null)
+  let expenseEditSubmitting = $state(false)
+  let expenseEditError = $state<string | null>(null)
+  let savingPaidKey = $state<string | null>(null)
+
+  // Re-fetches whenever the shared month changes (the picker lives in the
+  // app shell, so a step made there - or one made on Dashboard before
+  // navigating here - lands as a change to `monthState`, not a local call).
+  // Any open edit sheet targets a line from the old month, so it's closed
+  // here rather than left able to save against the new one.
   let loadedKey: string | null = null
   $effect(() => {
     const key = `${monthState.year}-${monthState.month}`
     if (key === loadedKey) return
     loadedKey = key
+    closeSheets()
+    carryoverEdit.cancel()
     void load()
   })
 
+  function closeSheets() {
+    expenseEditOpen = false
+    expenseEditTarget = null
+    entryEditOpen = false
+    entryEditTarget = null
+    logIncomeOpen = false
+  }
+
   // Only shows the full-page loading state on the very first load - once
-  // there's data on screen, changing month should re-fetch quietly rather
-  // than tearing the whole dashboard down to a spinner and back.
+  // there's data on screen, changing month/year should re-fetch quietly
+  // (see refreshMonth/refreshIncome below) rather than tearing the whole
+  // page down to a spinner and back, which used to cause a jarring flash
+  // (the page collapsing to nothing, then the bottom-of-page entry form
+  // reappearing) on every Prev/Next/This Month click.
   async function load() {
-    const year = monthState.year
-    const month = monthState.month
+    const requested = `${year}-${month}`
     const seq = ++requestSeq
     if (!data) loading = true
     error = null
     try {
-      const result = await getDashboardSummary(year, month)
+      const [monthResult, sourceList, entryList, userList] = await Promise.all([
+        getStandardMonth(year, month),
+        listIncomeSources(),
+        listIncomeEntries(year, month),
+        listUsers(),
+      ])
+      // A month change (or a newer request) while this was in flight makes this
+      // response stale; drop it rather than showing the old month's figures
+      // under the new heading, and leave `dataKey`/`requestSeq` so `stale`
+      // stays true until the latest request lands.
       if (seq !== requestSeq) return
-      data = result
+      data = monthResult
+      sources = sourceList
+      entries = entryList
+      users = userList
+      dataKey = requested
     } catch (err) {
       if (seq !== requestSeq) return
-      error = err instanceof ApiError ? err.message : 'Failed to load dashboard'
+      error = err instanceof ApiError ? err.message : 'Failed to load monthly view'
     } finally {
       if (seq === requestSeq) loading = false
     }
   }
 
-  // Money in / money out use the Polymer semantic colours (DESIGN.md →
-  // Colour): `in` for income, `over` for expenses - the same meaning they
-  // carry everywhere else, rather than a one-off chart palette.
-  const INCOME_COLOR = $derived(themeState.current === 'dark' ? '#3FC79D' : '#0A6B50')
-  const EXPENSE_COLOR = $derived(themeState.current === 'dark' ? '#F2735A' : '#9C3320')
-
-  // A shared positive/negative/zero read for the "Right now" stat cards
-  // below - `> 0`/`< 0`, not `>= 0`, so an exact on-plan/break-even month
-  // gets its own neutral tone/wording instead of silently reading as a
-  // "+" gain or a surplus/ahead-of-plan claim it didn't actually make.
-  type Sign = 'positive' | 'negative' | 'zero'
-  function signOf(value: number): Sign {
-    return value > 0 ? 'positive' : value < 0 ? 'negative' : 'zero'
-  }
-  function toneForSign(sign: Sign): 'positive' | 'negative' | 'default' {
-    return sign === 'zero' ? 'default' : sign
+  function startEditCarryover() {
+    carryoverEdit.start(true, { amount: data?.carryover ?? NaN })
   }
 
-  // "vs projected": how far this month's actual net has drifted from the
-  // standard-month projection - ahead of plan is good news, behind is worth
-  // a glance. Tone is sign-based (`positive`/`negative`), the same
-  // convention "Position" and "Income vs expenses" use below - `due` (a
-  // due-*date* status, paired with a clock icon) doesn't fit a plan
-  // deviation that isn't a date at all.
-  const vsProjected = $derived(
-    data ? round2(data.currentMonth.actualNet - data.currentMonth.projectedNet) : 0
-  )
-  const vsProjectedSign = $derived(signOf(vsProjected))
+  async function saveCarryover() {
+    const amount = carryoverEdit.form?.amount
+    if (amount === undefined || Number.isNaN(amount) || amount === null) return
+    const requested = `${year}-${month}`
+    carryoverEdit.saving = true
+    error = null
+    try {
+      await setMonthCarryover(year, month, amount)
+      carryoverEdit.cancel()
+      toast.success('Carried-over balance saved')
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to save carried-over balance'
+      carryoverEdit.saving = false
+      return
+    }
+    // The save succeeded; a failed re-fetch is a separate problem (the page
+    // data is now stale) and must not read as a save failure.
+    try {
+      await refreshAfterMutation(requested)
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to reload the month'
+    } finally {
+      carryoverEdit.saving = false
+    }
+  }
 
-  // `categoryBreakdown` (unlike the 12-month `monthlyExpenses` trend the
-  // Over time chart below deliberately uses) includes recurring bills and
-  // subscriptions, which `monthlyExpenses` omits entirely (see
-  // `DashboardController#monthlyExpenses`) - summing `monthlyExpenses`
-  // here instead would silently miss whole categories of spend and could
-  // disagree with "Position" for more than just the carryover it already
-  // accounts for. `monthlyIncome`'s per-month entries are already scoped
-  // to one month each, so no equivalent swap is needed there.
+  function openLogIncome() {
+    logIncomeError = null
+    logIncomeOpen = true
+  }
+
+  async function handleLogEntry(values: IncomeEntryFormValues): Promise<boolean> {
+    if (Number.isNaN(values.amount) || values.amount === null) {
+      logIncomeError = 'Amount is required'
+      return false
+    }
+    if (values.incomeSourceId === null && values.userId === null) {
+      logIncomeError = 'A person is required for other income'
+      return false
+    }
+    loggingEntry = true
+    logIncomeError = null
+    try {
+      await createIncomeEntry({
+        incomeSourceId: values.incomeSourceId,
+        userId: values.userId,
+        year,
+        month,
+        amount: values.amount,
+        receivedOn: values.receivedOn,
+        note: values.note,
+        taxWithheld: values.incomeSourceId === null ? values.taxWithheld : null,
+      })
+      await refreshIncome()
+      toast.success('Income entry added')
+      return true
+    } catch (err) {
+      logIncomeError = err instanceof ApiError ? err.message : 'Failed to log income'
+      return false
+    } finally {
+      loggingEntry = false
+    }
+  }
+
+  function openEditPlaceholder(
+    line: StandardMonthIncomeLine,
+    row: Extract<IncomeRow, { type: 'placeholder' }>
+  ) {
+    entryEditTarget = {
+      type: 'placeholder',
+      sourceId: line.sourceId,
+      label: line.label,
+      date: row.date,
+      projectedAmount: row.projected,
+    }
+    entryEditError = null
+    entryEditOpen = true
+  }
+
+  async function saveEntryEditValues(values: IncomeEntryEditValues) {
+    const target = entryEditTarget
+    if (!target || target.type !== 'placeholder' || stale) return
+    if (Number.isNaN(values.amount) || values.amount === null) {
+      entryEditError = 'Amount is required'
+      return
+    }
+    entryEditSubmitting = true
+    entryEditError = null
+    error = null
+    const receivedOn = values.receivedOn === '' ? null : values.receivedOn
+    try {
+      // File under the viewed month, same as `acceptPlaceholder` - a
+      // weekend-rolled pay date can fall in the previous month, and filing
+      // it there would create an entry the current month's list never
+      // shows.
+      await createIncomeEntry({
+        incomeSourceId: target.sourceId,
+        year,
+        month,
+        amount: values.amount,
+        receivedOn,
+        note: values.note === '' ? null : values.note,
+      })
+    } catch (err) {
+      entryEditError = err instanceof ApiError ? err.message : 'Failed to save changes'
+      entryEditSubmitting = false
+      return
+    }
+    entryEditOpen = false
+    entryEditTarget = null
+    entryEditSubmitting = false
+    toast.success('Income entry saved')
+    // The sheet is closed now, so a failed re-fetch has to surface on the
+    // page rather than in the sheet's own (now unmounted) error.
+    try {
+      await refreshIncome()
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to reload income'
+    }
+  }
+
+  // The one-click accept path - just ratifies the projected amount/date
+  // as-is, for the common case where what actually landed matches the
+  // projection exactly.
+  async function acceptPlaceholder(
+    line: StandardMonthIncomeLine,
+    row: Extract<IncomeRow, { type: 'placeholder' }>
+  ) {
+    if (stale) return
+    error = null
+    acceptingPlaceholderKey = row.key
+    try {
+      await createIncomeEntry({
+        incomeSourceId: line.sourceId,
+        year,
+        month,
+        amount: row.projected,
+        receivedOn: row.date.slice(0, 10),
+      })
+      await refreshIncome()
+      toast.success('Income entry saved')
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to accept pay date'
+    } finally {
+      acceptingPlaceholderKey = null
+    }
+  }
+
+  // Re-fetches just the standard-month figures (totals, actuals, paid flags,
+  // carryover) without touching `loading` - toggling `loading` swaps the
+  // whole page to a "Loading…" placeholder, which unmounts the tables and
+  // causes a scroll-to-top jump. Used after any edit that only changes
+  // `data` (Paid toggle, expense actual save/remove, carryover save).
+  // Income entry mutations use refreshIncome below instead, since those
+  // also need to update the entries list itself.
   //
-  // `categoryBreakdown` is still not a *complete* month total, though -
-  // `DashboardController#categoryBreakdown` silently drops any expense,
-  // recurring bill or subscription with no category set (nullable
-  // everywhere it's stored), and a due-but-unpaid recurring bill counts
-  // at its committed amount rather than what's actually left the account.
-  // Fixing that is a backend change, out of scope for this frontend-only
-  // phase - the hint below is worded "categorised" rather than an
-  // unqualified "this month" so the card doesn't claim more precision
-  // than it has, which is also why this is deliberately not a "savings
-  // rate" or anything else implying per-transaction knowledge of where
-  // the money went. Distinct from "Position" above, which is the API's
-  // `actualNet` and additionally folds in the carried-over balance from
-  // prior months.
-  const currentMonthTotals = $derived.by(() => {
-    if (!data) return { income: 0, expense: 0 }
-    const { year, month } = data.currentMonth
-    const income = data.monthlyIncome.find((m) => m.year === year && m.month === month)?.total ?? 0
-    const expense = data.categoryBreakdown.reduce((sum, c) => sum + c.total, 0)
-    return { income, expense }
-  })
-  const monthlyPosition = $derived(round2(currentMonthTotals.income - currentMonthTotals.expense))
-  const monthlyPositionSign = $derived(signOf(monthlyPosition))
+  // Deliberately leaves `dataKey` alone: that tracks the month a *full* load
+  // (both `data` and `entries`) last landed for, and this refresh only touches
+  // `data`. Keeping it is what lets `refreshAfterMutation` tell when a partial
+  // refresh is safe.
+  async function refreshMonth() {
+    const seq = ++requestSeq
+    const result = await getStandardMonth(year, month)
+    if (seq !== requestSeq) return
+    data = result
+  }
 
-  // Joined by year/month key rather than array index - monthlyExpenses and
-  // monthlyIncome both currently return the same 12-month window in the same
-  // order, but a key join stays correct even if that alignment ever breaks
-  // instead of silently pairing the wrong months.
-  const incomeVsExpenseByMonth = $derived.by(() => {
-    if (!data) return []
-    const incomeByKey = new Map(data.monthlyIncome.map((m) => [`${m.year}-${m.month}`, m.total]))
-    return data.monthlyExpenses.map((expenseMonth) => ({
-      year: expenseMonth.year,
-      month: expenseMonth.month,
-      income: incomeByKey.get(`${expenseMonth.year}-${expenseMonth.month}`) ?? 0,
-      expense: expenseMonth.total,
-    }))
-  })
+  // The refresh to run after a data-only mutation. `refreshMonth` alone is
+  // only safe when the requested month's full load has already landed
+  // (`dataKey === requested`), so `data` and `entries` are known to belong to
+  // the same month; otherwise (e.g. an A → B → A sequence where B's load
+  // superseded A's) it would leave the new month's expense data paired with the
+  // previous month's income rows, so a full `load()` is needed instead.
+  async function refreshAfterMutation(requested: string) {
+    if (requested !== currentKey) return
+    if (dataKey !== requested) {
+      await load()
+      return
+    }
+    await refreshMonth()
+  }
 
-  // 12-month totals for the donut. Both sides use the same trailing window
-  // as the trend chart above it (`totalIncome` and `monthlyExpenses`).
-  const expenseTotal = $derived(
-    data ? round2(data.monthlyExpenses.reduce((sum, m) => sum + m.total, 0)) : 0
+  // Same idea as refreshMonth, but also re-fetches income entries - used
+  // after logging/editing/deleting an entry, which changes both the entries
+  // list and the totals derived from it.
+  async function refreshIncome() {
+    const requested = `${year}-${month}`
+    const seq = ++requestSeq
+    const [monthResult, entryList] = await Promise.all([
+      getStandardMonth(year, month),
+      listIncomeEntries(year, month),
+    ])
+    if (seq !== requestSeq) return
+    data = monthResult
+    entries = entryList
+    dataKey = requested
+  }
+
+  async function togglePaid(line: StandardMonthLine, paid: boolean) {
+    if (stale) return
+    error = null
+    savingPaidKey = line.key
+    const requested = currentKey
+    try {
+      if (line.key.startsWith('utility-') && line.actual !== null) {
+        const utilityId = Number(line.key.slice('utility-'.length))
+        await upsertUtilityBill(utilityId, year, month, line.actual, paid)
+      } else if (line.key.startsWith('recurring-bill-')) {
+        const recurringBillId = Number(line.key.slice('recurring-bill-'.length))
+        await upsertRecurringBillPayment(recurringBillId, year, month, paid)
+      } else if (line.key.startsWith('subscription-')) {
+        const subscriptionId = Number(line.key.slice('subscription-'.length))
+        await upsertSubscriptionPayment(subscriptionId, year, month, paid)
+      } else if (line.key.startsWith('expense-')) {
+        const expenseId = Number(line.key.slice('expense-'.length))
+        await upsertExpensePayment(expenseId, year, month, paid)
+      }
+      // The mutation targeted the month selected when it started; if the
+      // picker has since moved on (or a full load is needed to keep `data`
+      // and `entries` in sync), `refreshAfterMutation` handles it.
+      await refreshAfterMutation(requested)
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to update paid status'
+    } finally {
+      savingPaidKey = null
+    }
+  }
+
+  const unifiedItems = $derived(
+    data ? buildUnifiedList(data.expenses.lines, data.income.lines, entries, year, month) : []
   )
-  const incomeTotal = $derived(round2(data?.totalIncome ?? 0))
-  const yearPosition = $derived(round2(incomeTotal - expenseTotal))
-  const yearSign = $derived(signOf(yearPosition))
-  const incomeVsExpensePie = $derived.by(() => {
-    const slices: { label: string; value: number; color: string }[] = []
-    if (incomeTotal > 0) slices.push({ label: 'Income', value: incomeTotal, color: INCOME_COLOR })
-    if (expenseTotal > 0)
-      slices.push({ label: 'Expenses', value: expenseTotal, color: EXPENSE_COLOR })
-    return slices
-  })
+  const wealthLines = $derived(data?.wealth.lines ?? [])
+
+  function closeExpenseEdit() {
+    expenseEditOpen = false
+    expenseEditTarget = null
+    expenseEditError = null
+  }
+
+  async function openEditExpense(line: StandardMonthLine) {
+    error = null
+    if (line.key.startsWith('utility-')) {
+      expenseEditError = null
+      expenseEditTarget = { mode: 'utility', line }
+      expenseEditOpen = true
+      return
+    }
+    if (line.key.startsWith('recurring-bill-')) {
+      expenseEditError = null
+      expenseEditTarget = { mode: 'recurring-bill', line }
+      expenseEditOpen = true
+      return
+    }
+    if (line.key.startsWith('subscription-')) {
+      expenseEditError = null
+      expenseEditTarget = { mode: 'subscription', line }
+      expenseEditOpen = true
+      return
+    }
+    if (line.key.startsWith('expense-')) {
+      const expenseId = Number(line.key.slice('expense-'.length))
+      const requested = `${year}-${month}`
+      try {
+        const actuals = await listExpenseActuals(expenseId, year, month)
+        // The month may have moved on while the actuals were loading; opening
+        // the sheet now would target a line that belongs to the old month.
+        if (requested !== currentKey) return
+        if (actuals.length === 0) {
+          expenseEditTarget = { mode: 'expense-add', line, expenseId }
+        } else if (actuals.length === 1) {
+          expenseEditTarget = {
+            mode: 'expense-edit',
+            line,
+            expenseId,
+            actualId: actuals[0]!.id,
+          }
+        } else {
+          expenseEditTarget = { mode: 'expense-multiple', line, expenseId }
+        }
+        expenseEditError = null
+        expenseEditOpen = true
+      } catch (err) {
+        if (requested !== currentKey) return
+        error = err instanceof ApiError ? err.message : 'Failed to load actuals'
+      }
+    }
+  }
+
+  async function saveExpenseEditValues(values: OutgoingLineEditValues) {
+    const target = expenseEditTarget
+    if (!target || stale) return
+    if (Number.isNaN(values.amount) || values.amount === null) {
+      expenseEditError = 'Enter an amount'
+      return
+    }
+    const requested = currentKey
+    expenseEditSubmitting = true
+    expenseEditError = null
+    error = null
+    try {
+      const amount = values.amount
+      if (target.mode === 'utility') {
+        await upsertUtilityBill(
+          Number(target.line.key.slice('utility-'.length)),
+          year,
+          month,
+          amount,
+          undefined,
+          values.receivedOn === '' ? null : values.receivedOn
+        )
+      } else if (target.mode === 'recurring-bill') {
+        await upsertRecurringBillPayment(
+          Number(target.line.key.slice('recurring-bill-'.length)),
+          year,
+          month,
+          undefined,
+          amount
+        )
+      } else if (target.mode === 'subscription') {
+        await upsertSubscriptionPayment(
+          Number(target.line.key.slice('subscription-'.length)),
+          year,
+          month,
+          undefined,
+          amount
+        )
+      } else if (target.mode === 'expense-add' && target.expenseId !== undefined) {
+        await createExpenseActual(target.expenseId, {
+          occurredOn: lastDayOfMonthIso(year, month),
+          amount,
+        })
+      } else if (target.mode === 'expense-edit' && target.actualId !== undefined) {
+        await updateExpenseActual(target.actualId, { amount })
+      } else {
+        expenseEditSubmitting = false
+        return
+      }
+    } catch (err) {
+      expenseEditError = err instanceof ApiError ? err.message : 'Failed to save actual'
+      expenseEditSubmitting = false
+      return
+    }
+    closeExpenseEdit()
+    expenseEditSubmitting = false
+    toast.success(target.mode === 'expense-add' ? 'Entry added' : 'Changes saved')
+    // The sheet is closed now, so a failed re-fetch has to surface on the
+    // page rather than in the sheet's own (now unmounted) error.
+    try {
+      await refreshAfterMutation(requested)
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to reload the month'
+    }
+  }
+
+  async function removeExpenseActual() {
+    const target = expenseEditTarget
+    if (!target || target.mode !== 'expense-edit' || target.actualId === undefined) return
+    const requested = currentKey
+    const confirmed = await confirmDestructive({
+      title: `Delete this ${target.line.label} entry?`,
+      description: 'This cannot be undone.',
+    })
+    if (!confirmed) return
+    error = null
+    try {
+      await deleteExpenseActual(target.actualId)
+      closeExpenseEdit()
+      toast.success('Entry deleted')
+      await refreshAfterMutation(requested)
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to remove actual'
+    }
+  }
 </script>
 
-{#snippet positionCenter()}
-  <span
-    class={[
-      'font-figures text-lg font-semibold',
-      yearSign === 'positive'
-        ? 'text-in'
-        : yearSign === 'negative'
-          ? 'text-over'
-          : 'text-foreground',
-    ]}
-  >
-    {formatCurrency(yearPosition)}
-  </span>
-  <span class="text-muted-foreground text-xs">
-    {yearSign === 'positive' ? 'Surplus' : yearSign === 'negative' ? 'Deficit' : 'Even'}
-  </span>
-{/snippet}
-
-{#snippet rightNow(d: DashboardSummary)}
-  <section aria-labelledby="right-now-heading">
-    <h2 id="right-now-heading" class="text-ink font-display text-lg">Right now</h2>
-    <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <StatCard
-        label="Position"
-        value={formatCurrency(d.currentMonth.actualNet)}
-        tone={toneForSign(signOf(d.currentMonth.actualNet))}
-        hint="Actual net this month"
-      />
-      <StatCard
-        label="vs projected"
-        value={`${vsProjectedSign === 'positive' ? '+' : ''}${formatCurrency(vsProjected)}`}
-        tone={toneForSign(vsProjectedSign)}
-        hint={vsProjectedSign === 'positive'
-          ? 'Ahead of the standard-month plan'
-          : vsProjectedSign === 'negative'
-            ? 'Behind the standard-month plan'
-            : 'Exactly on the standard-month plan'}
-      />
-      <StatCard
-        label="Income vs expenses"
-        value={formatCurrency(monthlyPosition)}
-        tone={toneForSign(monthlyPositionSign)}
-        hint={monthlyPositionSign === 'positive'
-          ? 'Surplus vs categorised spend this month'
-          : monthlyPositionSign === 'negative'
-            ? 'Deficit vs categorised spend this month'
-            : 'Breaking even vs categorised spend this month'}
-      />
-    </div>
-    <div class="mt-4">
-      {@render details(d)}
-    </div>
-  </section>
-{/snippet}
-
-{#snippet details(d: DashboardSummary)}
-  <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-    <Card class="p-4">
-      <h3 class="text-foreground text-sm font-semibold">Upcoming bills</h3>
-      {#if d.upcomingBills.length === 0}
-        <p class="text-muted-foreground mt-3 text-sm">Nothing scheduled.</p>
-      {:else}
-        <ul class="divide-rule mt-3 divide-y">
-          {#each d.upcomingBills as bill (bill.id)}
-            <li class="flex items-center justify-between gap-3 py-2 text-sm">
-              <div class="min-w-0">
-                <a
-                  href={`/bills/${bill.id}`}
-                  class="text-foreground hover:text-primary font-medium"
-                >
-                  {bill.name}
-                </a>
-                <p
-                  class={[
-                    'text-xs',
-                    bill.daysUntilDue !== null && bill.daysUntilDue < 0
-                      ? 'text-over'
-                      : 'text-muted-foreground',
-                  ]}
-                >
-                  {formatDaysUntilDue(bill.daysUntilDue)}
-                </p>
-              </div>
-              <span class="font-figures text-foreground shrink-0 font-medium"
-                >{formatCurrency(bill.amount)}</span
-              >
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </Card>
-
-    <Card class="p-4">
-      <h3 class="text-foreground text-sm font-semibold">
-        {monthName(d.currentMonth.month)} spend by category
-      </h3>
-      <div class="mt-3">
-        <CategoryBreakdownList data={d.categoryBreakdown} />
-      </div>
-    </Card>
-  </div>
-{/snippet}
-
-{#snippet overTime()}
-  <section aria-labelledby="over-time-heading">
-    <h2 id="over-time-heading" class="text-ink font-display text-lg">Over time</h2>
-    <div class="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <Card class="p-4">
-        <h3 class="text-foreground text-sm font-semibold">
-          Income, expenses and net position (12 months through {monthName(monthState.month)}
-          {monthState.year})
-        </h3>
-        <div class="mt-3">
-          <NetPositionTrendChart
-            data={incomeVsExpenseByMonth}
-            incomeColor={INCOME_COLOR}
-            expenseColor={EXPENSE_COLOR}
-            onSelectMonth={(year, month) => goto(`/monthly?year=${year}&month=${month}`)}
-          />
-        </div>
-      </Card>
-      <Card class="p-4">
-        <h3 class="text-foreground text-sm font-semibold">Income vs expenses (12 months)</h3>
-        <p class="text-muted-foreground mt-0.5 text-xs">
-          Net income against logged expenses (excluding recurring bills and subscriptions) through {monthName(
-            monthState.month
-          )}
-          {monthState.year}
-        </p>
-        <div class="mt-3">
-          <PieChart
-            data={incomeVsExpensePie}
-            emptyMessage="No income or expenses logged"
-            center={positionCenter}
-          />
-        </div>
-      </Card>
-    </div>
-  </section>
-{/snippet}
-
-<PageHeader
-  title="Welcome, {authState.user?.fullName ?? authState.user?.email ?? 'there'}"
-  documentTitle="Dashboard"
-/>
+<PageHeader title="Monthly" inlineActions>
+  {#snippet actions()}
+    <IconActionButton
+      variant="primary"
+      size="lg"
+      label="Log income"
+      path={mdiPlus}
+      onclick={openLogIncome}
+    />
+  {/snippet}
+</PageHeader>
 
 <div class="mt-3">
   <MonthNavHeader nav={monthState} variant="compact" />
@@ -310,12 +570,72 @@
 {/if}
 
 {#if loading}
-  <div class="mt-6">
-    <LoadingSkeleton rows={5} />
-  </div>
+  <LoadingSkeleton rows={6} class="mt-6" />
 {:else if data}
-  <div class="mt-6 flex flex-col gap-8">
-    {@render rightNow(data)}
-    {@render overTime()}
-  </div>
+  <MonthSummary {data} />
+
+  <CarryoverCard
+    carryover={data.carryover}
+    editState={carryoverEdit}
+    disabled={stale}
+    onStartEdit={startEditCarryover}
+    onSave={saveCarryover}
+  />
+
+  <MonthlyUnifiedList
+    {year}
+    {month}
+    items={unifiedItems}
+    {users}
+    {savingPaidKey}
+    {acceptingPlaceholderKey}
+    {stale}
+    onStartEdit={openEditExpense}
+    onTogglePaid={togglePaid}
+    onEditPlaceholder={openEditPlaceholder}
+    onAcceptPlaceholder={acceptPlaceholder}
+  />
+
+  <WealthContributionsCard
+    {year}
+    {month}
+    lines={wealthLines}
+    {savingPaidKey}
+    {stale}
+    onStartEdit={openEditExpense}
+    onTogglePaid={togglePaid}
+  />
+
+  <OutgoingLineEditSheet
+    open={expenseEditOpen}
+    onOpenChange={(next) => {
+      expenseEditOpen = next
+      if (!next) expenseEditTarget = null
+    }}
+    target={expenseEditTarget}
+    submitting={expenseEditSubmitting}
+    error={expenseEditError}
+    onSave={saveExpenseEditValues}
+    onRemove={removeExpenseActual}
+  />
+
+  <IncomeEntryEditRow
+    open={entryEditOpen}
+    onOpenChange={(next) => (entryEditOpen = next)}
+    target={entryEditTarget}
+    {users}
+    submitting={entryEditSubmitting}
+    error={entryEditError}
+    onSave={saveEntryEditValues}
+  />
 {/if}
+
+<MonthlyLogIncomeSheet
+  open={logIncomeOpen}
+  onOpenChange={(next) => (logIncomeOpen = next)}
+  {sources}
+  {users}
+  submitting={loggingEntry}
+  error={logIncomeError}
+  onSubmit={handleLogEntry}
+/>

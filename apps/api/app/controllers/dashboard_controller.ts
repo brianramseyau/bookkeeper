@@ -14,6 +14,7 @@ import { StandardMonthService } from '#services/standard_month_service'
 import { expandUtilityBillsToMonthlyShares } from '#services/utility_billing_period'
 import { loadMarginalRates, netIncomeForEntries } from '#services/income_netting'
 import { isOutgoingVisibleForMonth } from '#services/outgoing_visibility'
+import { WEALTH_BUCKETS } from '#services/expense_bucket'
 import {
   compareByDaysUntilDue,
   isRecurringBillDueMonth,
@@ -38,11 +39,12 @@ export default class DashboardController {
     const month = request.input('month') ? Number(request.input('month')) : today.month
     const viewed = DateTime.local(year, month, 1)
 
-    const [monthResult, upcomingBills, monthlyExpenses, categoryBreakdown, income] =
+    const [monthResult, upcomingBills, monthlyExpenses, monthlyWealth, categoryBreakdown, income] =
       await Promise.all([
         new StandardMonthService().compute(year, month),
         this.upcomingBills(),
         this.monthlyExpenses(viewed),
+        this.monthlyWealth(viewed),
         this.categoryBreakdown(viewed),
         this.income(viewed),
       ])
@@ -53,12 +55,16 @@ export default class DashboardController {
         month,
         projectedNet: monthResult.projectedNet,
         actualNet: monthResult.actualNet,
+        wealthProjected: monthResult.wealth.projectedTotal,
+        wealthActual: monthResult.wealth.actualTotal,
       },
       upcomingBills,
       monthlyExpenses,
+      monthlyWealth,
       categoryBreakdown,
       totalIncome: income.totalIncome,
       monthlyIncome: income.monthlyIncome,
+      totalWealth: round(monthlyWealth.reduce((sum, m) => sum + m.total, 0)),
     })
   }
 
@@ -153,7 +159,11 @@ export default class DashboardController {
   private async monthlyExpenses(viewed: DateTime) {
     const start = viewed.startOf('month').minus({ months: MONTHLY_EXPENSE_WINDOW - 1 })
 
-    const ignoredExpenses = await Expense.query().where('excludeFromBudget', true).select('id')
+    const ignoredExpenses = await Expense.query()
+      .where((query) => {
+        query.whereNot('bucket', 'expense').orWhere('excludeFromBudget', true)
+      })
+      .select('id')
     const ignoredExpenseIds = ignoredExpenses.map((expense) => expense.id)
 
     const [utilityBills, expenseActuals] = await Promise.all([
@@ -196,6 +206,42 @@ export default class DashboardController {
   }
 
   /**
+   * Contributions into savings and investments per month over the same
+   * trailing window as `monthlyExpenses`. These are not expenses, but they
+   * are cash leaving the joint account, so the Dashboard's net line counts
+   * them. Kept as its own series so the spending bars stay honest.
+   */
+  private async monthlyWealth(viewed: DateTime) {
+    const start = viewed.startOf('month').minus({ months: MONTHLY_EXPENSE_WINDOW - 1 })
+
+    const wealthExpenses = await Expense.query()
+      .whereIn('bucket', [...WEALTH_BUCKETS])
+      .select('id')
+    const wealthExpenseIds = wealthExpenses.map((expense) => expense.id)
+    const actuals = wealthExpenseIds.length
+      ? await ExpenseMonthlyActual.query().whereIn('expenseId', wealthExpenseIds)
+      : []
+
+    const totals = new Map<string, number>()
+    for (const actual of actuals) {
+      const key = `${actual.occurredOn.year}-${actual.occurredOn.month}`
+      totals.set(key, (totals.get(key) ?? 0) + actual.amount)
+    }
+
+    const months: { year: number; month: number; total: number }[] = []
+    for (let i = 0; i < MONTHLY_EXPENSE_WINDOW; i++) {
+      const cursor = start.plus({ months: i })
+      months.push({
+        year: cursor.year,
+        month: cursor.month,
+        total: round(totals.get(`${cursor.year}-${cursor.month}`) ?? 0),
+      })
+    }
+
+    return months
+  }
+
+  /**
    * The viewed month's actual spend grouped by category - utility bills and
    * expense actuals are the tables with real per-month depth; recurring
    * bills and subscriptions only carry a current snapshot amount (no
@@ -207,7 +253,11 @@ export default class DashboardController {
    * rather than getting a separate utilities section.
    */
   private async categoryBreakdown(viewed: DateTime) {
-    const ignoredExpenses = await Expense.query().where('excludeFromBudget', true).select('id')
+    const ignoredExpenses = await Expense.query()
+      .where((query) => {
+        query.whereNot('bucket', 'expense').orWhere('excludeFromBudget', true)
+      })
+      .select('id')
     const ignoredExpenseIds = ignoredExpenses.map((expense) => expense.id)
 
     const [

@@ -10,6 +10,7 @@ function makeData(overrides: Partial<StandardMonthResult> = {}): StandardMonthRe
     carryover: 500,
     income: { lines: [], projectedTotal: 0, actualTotal: 4300 },
     expenses: { lines: [], projectedTotal: 0, actualTotal: 0 },
+    wealth: { lines: [], projectedTotal: 0, actualTotal: 0 },
     projectedNet: 4300,
     actualNet: 4270,
     ...overrides,
@@ -45,6 +46,21 @@ describe('MonthSummary', () => {
 
     const net = screen.getByText('-$30.00')
     expect(net).toHaveClass('text-over')
+  })
+
+  it('shows wealth and subtracts it from Net without calling it Outgoing', () => {
+    render(MonthSummary, {
+      data: makeData({
+        income: { lines: [], projectedTotal: 0, actualTotal: 4300 },
+        expenses: { lines: [], projectedTotal: 0, actualTotal: 730 },
+        wealth: { lines: [], projectedTotal: 0, actualTotal: 500 },
+      }),
+    })
+
+    expect(screen.getByText('Wealth')).toBeInTheDocument()
+    expect(screen.getByText('$500.00')).toBeInTheDocument()
+    // 4300 - 730 - 500 = 3070.
+    expect(screen.getByText('+$3,070.00')).toBeInTheDocument()
   })
 
   it('does not truncate large figures', () => {

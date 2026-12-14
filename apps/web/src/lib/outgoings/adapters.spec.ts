@@ -50,6 +50,7 @@ import * as utilitiesApi from '$lib/api/utilities'
 import { billsAdapter } from './bills'
 import { subscriptionsAdapter } from './subscriptions'
 import { expensesAdapter } from './expenses'
+import { wealthAdapter } from './wealth'
 import { utilitiesAdapter } from './utilities'
 import type { OutgoingContext } from './types'
 
@@ -313,6 +314,7 @@ describe('expensesAdapter', () => {
 
     expect(expensesApi.updateExpense).toHaveBeenCalledWith(1, {
       name: 'A',
+      bucket: 'expense',
       categoryId: null,
       isRecurring: true,
       excludeFromBudget: false,
@@ -538,6 +540,7 @@ describe('adapter API wiring', () => {
     const expense = {
       id: 3,
       name: 'x',
+      bucket: 'expense' as const,
       sortOrder: 0,
       budgetAmount: null,
       budgetItemCount: 0,
@@ -609,5 +612,95 @@ describe('adapter API wiring', () => {
 
     expect(utilitiesApi.deleteUtility).toHaveBeenCalledWith(7)
     await expect(utilitiesAdapter.get(999)).rejects.toThrow('Utility not found')
+  })
+
+  describe('wealthAdapter', () => {
+    it('lists only wealth buckets and attaches trends', async () => {
+      vi.mocked(expensesApi.listExpenses).mockResolvedValue([
+        {
+          id: 1,
+          name: 'Savings',
+          bucket: 'savings',
+          sortOrder: 0,
+        } as never,
+      ])
+      vi.mocked(actualsApi.getExpenseTrend).mockResolvedValue(trend as never)
+
+      const rows = await wealthAdapter.list({ includeHidden: true })
+
+      expect(expensesApi.listExpenses).toHaveBeenCalledWith({
+        includeHidden: true,
+        bucket: ['savings', 'investment'],
+      })
+      expect(rows[0]?.trend).toEqual(trend)
+    })
+
+    it('groups by bucket with Savings before Investments', () => {
+      const grouping = wealthAdapter.grouping!
+      expect(grouping.key({ bucket: 'investment' } as never, ctx)).toBe('investment')
+      expect(grouping.label?.('savings', ctx)).toBe('Savings')
+      expect(grouping.label?.('investment', ctx)).toBe('Investments')
+    })
+
+    it('creates and updates with the bucket and contribution from the form', async () => {
+      const item = { id: 4, name: 'Shares', bucket: 'investment' } as never
+      vi.mocked(expensesApi.createExpense).mockResolvedValue(item)
+      vi.mocked(expensesApi.updateExpense).mockResolvedValue(item)
+
+      await wealthAdapter.create({
+        name: 'Shares',
+        bucket: 'investment',
+        categoryId: '5',
+        budgetAmount: '250',
+        isRecurring: true,
+      })
+      expect(expensesApi.createExpense).toHaveBeenCalledWith({
+        name: 'Shares',
+        bucket: 'investment',
+        categoryId: 5,
+        budgetAmount: 250,
+        isRecurring: true,
+      })
+
+      await wealthAdapter.update(4, {
+        name: 'Shares',
+        bucket: 'savings',
+        categoryId: '',
+        budgetAmount: '',
+        isRecurring: false,
+      })
+      expect(expensesApi.updateExpense).toHaveBeenCalledWith(4, {
+        name: 'Shares',
+        bucket: 'savings',
+        categoryId: null,
+        budgetAmount: null,
+        isRecurring: false,
+      })
+    })
+
+    it('wires detail operations and uses contribution wording', async () => {
+      const item = {
+        id: 4,
+        name: 'Shares',
+        bucket: 'investment',
+        isRecurring: true,
+        categoryId: 5,
+      } as never
+      vi.mocked(expensesApi.getExpense).mockResolvedValue(item)
+      vi.mocked(actualsApi.getExpenseTrend).mockResolvedValue(trend as never)
+      vi.mocked(expensesApi.deleteExpense).mockResolvedValue(undefined as never)
+
+      await wealthAdapter.get(4)
+      await wealthAdapter.remove(4)
+      expect(wealthAdapter.href(item)).toBe('/wealth/4')
+      expect(wealthAdapter.subtitle(item, ctx)).toBe('Recurring, Investments, Insurance')
+      expect(wealthAdapter.stats(item, trend, ctx).map((stat) => stat.label)).toEqual([
+        'Monthly contribution',
+        'Type',
+        'Category',
+        'Latest contribution',
+        '12-month average',
+      ])
+    })
   })
 })

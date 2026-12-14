@@ -1,4 +1,5 @@
 import type { StandardMonthLine } from './api/standard-month'
+import { isWealthBucket } from './expense-bucket'
 import { daysUntil, formatDate, formatRelativeDate } from './format'
 
 // Mirrors the API's DUE_SOON_WINDOW_DAYS (recurring_bills_controller.ts) so
@@ -138,6 +139,10 @@ export function viewHref(line: StandardMonthLine): string | null {
   if (line.key.startsWith('subscription-')) {
     return `/subscriptions/${line.key.slice('subscription-'.length)}`
   }
-  if (line.key.startsWith('expense-')) return `/expenses/${line.key.slice('expense-'.length)}`
+  if (line.key.startsWith('expense-')) {
+    return isWealthBucket(line.bucket)
+      ? `/wealth/${line.key.slice('expense-'.length)}`
+      : `/expenses/${line.key.slice('expense-'.length)}`
+  }
   return null
 }

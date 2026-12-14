@@ -231,4 +231,35 @@ describe('NetPositionTrendChart', () => {
     // surplus month net marker in SVG's y-down coordinate space.
     expect(febY).toBeGreaterThan(janY!)
   })
+
+  it('subtracts wealth from net and shows it in the tooltip and table', async () => {
+    const user = userEvent.setup()
+    const wealthData = [{ year: 2026, month: 1, income: 1000, expense: 200, wealth: 300 }]
+    const { container } = render(NetPositionTrendChart, {
+      data: wealthData,
+      incomeColor: '#0A6B50',
+      expenseColor: '#9C3320',
+    })
+
+    await user.click(screen.getByRole('button', { name: 'View as table' }))
+    expect(screen.getByRole('columnheader', { name: 'Wealth' })).toBeInTheDocument()
+    expect(screen.getByText('$300.00')).toBeInTheDocument()
+    // 1000 - 200 - 300 = 500, not 800.
+    expect(screen.getByText('$500.00')).toBeInTheDocument()
+
+    const svg = stubBoundingRect(container)
+    await fireEvent.pointerMove(svg, { clientX: 10, clientY: 100 })
+    expect(screen.getAllByText('$300.00').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('$500.00').length).toBeGreaterThan(0)
+  })
+
+  it('renders the chart when only wealth contributions exist', () => {
+    render(NetPositionTrendChart, {
+      data: [{ year: 2026, month: 1, income: 0, expense: 0, wealth: 500 }],
+      incomeColor: '#0A6B50',
+      expenseColor: '#9C3320',
+    })
+    expect(screen.queryByText('Not enough data yet')).toBeNull()
+    expect(document.querySelector('svg')).not.toBeNull()
+  })
 })

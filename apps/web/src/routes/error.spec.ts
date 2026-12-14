@@ -18,7 +18,7 @@ describe('+error.svelte', () => {
     expect(
       screen.getByText("The page you're looking for doesn't exist or has moved.")
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('link', { name: 'Back to Monthly' })).toHaveAttribute('href', '/')
   })
 
   it('shows the error message for a non-404 status', () => {

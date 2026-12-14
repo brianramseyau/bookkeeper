@@ -2,6 +2,7 @@
   import { page } from '$app/state'
   import {
     mdiCog,
+    mdiViewDashboardOutline,
     mdiFolderMultipleOutline,
     mdiCheckboxMarkedOutline,
     mdiWeatherNight,
@@ -22,10 +23,12 @@
   import { isRouteActive } from './route-active'
   import { TOUCH_MENU_ITEM } from '../menu-touch'
   import { avatarColors } from '$lib/color'
-  // Categories and Tasks are setup/admin screens, not one of DESIGN.md's
-  // "answers one question" screens - grouped here with Settings rather than
-  // sitting in primary nav alongside Dashboard/Monthly/Income/Outgoings.
+  // Dashboard moved here when Monthly became the default screen. Categories
+  // and Tasks are setup/admin screens, not one of DESIGN.md's "answers one
+  // question" screens - grouped here with Settings rather than sitting in
+  // primary nav alongside Monthly/Income/Outgoings/Wealth.
   const LINKS = [
+    { href: '/dashboard', label: 'Dashboard', path: mdiViewDashboardOutline },
     { href: '/categories', label: 'Categories', path: mdiFolderMultipleOutline },
     { href: '/tasks', label: 'Tasks', path: mdiCheckboxMarkedOutline },
     { href: '/settings', label: 'Settings', path: mdiCog },

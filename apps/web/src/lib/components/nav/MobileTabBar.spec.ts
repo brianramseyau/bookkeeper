@@ -24,25 +24,31 @@ const brian = {
 }
 
 describe('MobileTabBar', () => {
-  it('renders Home, Monthly, Income, Outgoings and More', () => {
+  it('renders Monthly, Income, Outgoings, Wealth and More', () => {
     setPageUrl('http://localhost/')
     render(MobileTabBar, { user: brian, onLogout: vi.fn() })
 
-    expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
-    expect(screen.getByRole('link', { name: 'Monthly' })).toHaveAttribute('href', '/monthly')
+    expect(screen.getByRole('link', { name: 'Monthly' })).toHaveAttribute('href', '/')
     expect(screen.getByRole('link', { name: 'Income' })).toHaveAttribute('href', '/income')
     expect(screen.getByRole('button', { name: 'Outgoings' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Wealth' })).toHaveAttribute('href', '/wealth')
     expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument()
   })
 
-  it('marks Home active only on the exact root route', () => {
-    setPageUrl('http://localhost/monthly')
+  it('marks Monthly active only on the exact root route', () => {
+    setPageUrl('http://localhost/')
     render(MobileTabBar, { user: brian, onLogout: vi.fn() })
 
-    expect(screen.getByRole('link', { name: 'Home' })).toHaveClass('text-muted-ink')
-    expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('link', { name: 'Monthly' })).toHaveClass('text-violet')
     expect(screen.getByRole('link', { name: 'Monthly' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('does not mark Monthly active off the root route', () => {
+    setPageUrl('http://localhost/income')
+    render(MobileTabBar, { user: brian, onLogout: vi.fn() })
+
+    expect(screen.getByRole('link', { name: 'Monthly' })).toHaveClass('text-muted-ink')
+    expect(screen.getByRole('link', { name: 'Monthly' })).not.toHaveAttribute('aria-current')
   })
 
   it('opens the Outgoings menu and links to a sub-page', async () => {
@@ -80,11 +86,12 @@ describe('MobileTabBar', () => {
 
     await user.click(screen.getByRole('button', { name: 'More' }))
 
+    expect(screen.getByText('Dashboard').closest('a')).toHaveAttribute('href', '/dashboard')
     expect(screen.getByText('Settings').closest('a')).toHaveAttribute('href', '/settings')
   })
 
-  it('marks the More tab active on the Categories/Tasks/Settings routes', () => {
-    setPageUrl('http://localhost/categories')
+  it('marks the More tab active on the Dashboard/Categories/Tasks/Settings routes', () => {
+    setPageUrl('http://localhost/dashboard')
     render(MobileTabBar, { user: brian, onLogout: vi.fn() })
 
     expect(screen.getByRole('button', { name: 'More' })).toHaveClass('text-violet')

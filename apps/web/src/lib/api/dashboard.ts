@@ -27,14 +27,20 @@ export interface DashboardSummary {
     month: number
     projectedNet: number
     actualNet: number
+    wealthProjected: number
+    wealthActual: number
   }
   upcomingBills: DashboardUpcomingBill[]
   monthlyExpenses: DashboardMonthlyExpense[]
+  /** Savings and investment contributions per month, same window as monthlyExpenses. */
+  monthlyWealth: DashboardMonthlyExpense[]
   categoryBreakdown: DashboardCategoryBreakdown[]
   /** Net household income over the same 12-month window as monthlyExpenses. */
   totalIncome: number
   /** Net household income per month over the same window as monthlyExpenses. */
   monthlyIncome: DashboardMonthlyExpense[]
+  /** 12-month total of savings + investment contributions. */
+  totalWealth: number
 }
 
 export function getDashboardSummary(year: number, month: number) {

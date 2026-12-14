@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test'
 const API_PORT = 3334
 const WEB_PORT = 5174
 
-export const E2E_BASE_URL = `http://localhost:${WEB_PORT}`
+export const E2E_BASE_URL = `http://127.0.0.1:${WEB_PORT}`
 
 export default defineConfig({
   testDir: './e2e',
@@ -44,32 +44,32 @@ export default defineConfig({
       // checkout (e.g. a CI runner) nothing else has triggered that yet.
       command:
         'pnpm --filter api exec bash -c "rm -f tmp/e2e.sqlite3* && node ace build --ignore-ts-errors > /dev/null && node ace migration:run --force && npx prettier --write database/schema.ts database/schema_rules.ts && node ace demo:seed && node ace serve"',
-      url: `http://localhost:${API_PORT}/api/me`,
+      url: `http://127.0.0.1:${API_PORT}/api/me`,
       reuseExistingServer: false,
       timeout: 60_000,
       env: {
         NODE_ENV: 'test',
         PORT: String(API_PORT),
-        HOST: 'localhost',
+        HOST: '127.0.0.1',
         LOG_LEVEL: 'info',
         // Only ever encrypts session data in the disposable e2e SQLite file
         // (see DB_FILENAME below), never anything real - set here so the
         // server can boot without requiring an apps/api/.env file, which a
         // fresh CI checkout doesn't have.
         APP_KEY: 'oNjyxMPRc6WjMt7DDcRrJ7v6xhWTHu3o',
-        APP_URL: `http://localhost:${API_PORT}`,
+        APP_URL: `http://127.0.0.1:${API_PORT}`,
         SESSION_DRIVER: 'memory',
         DB_FILENAME: './tmp/e2e.sqlite3',
         LIMITER_STORE: 'memory',
       },
     },
     {
-      command: `pnpm --filter web exec vite dev --port ${WEB_PORT} --strictPort`,
+      command: `pnpm --filter web exec vite dev --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
       url: E2E_BASE_URL,
       reuseExistingServer: false,
       timeout: 60_000,
       env: {
-        API_PROXY_TARGET: `http://localhost:${API_PORT}`,
+        API_PROXY_TARGET: `http://127.0.0.1:${API_PORT}`,
       },
     },
   ],

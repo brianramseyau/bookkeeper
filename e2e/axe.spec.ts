@@ -9,9 +9,10 @@ import AxeBuilder from '@axe-core/playwright'
 // the `pointer-coarse:`/`@media (pointer: coarse)` paths this PR touches.
 // `e2e/pages.spec.ts` already establishes each route's level-1 heading.
 const ROUTES: { path: string; heading: string | RegExp }[] = [
-  { path: '/', heading: /welcome, jordan/i },
-  { path: '/monthly', heading: 'Monthly' },
+  { path: '/', heading: 'Monthly' },
+  { path: '/dashboard', heading: /welcome, jordan/i },
   { path: '/income', heading: 'Income' },
+  { path: '/wealth', heading: 'Wealth' },
   { path: '/bills', heading: 'Bills' },
   { path: '/subscriptions', heading: 'Subscriptions' },
   { path: '/expenses', heading: 'Expenses' },

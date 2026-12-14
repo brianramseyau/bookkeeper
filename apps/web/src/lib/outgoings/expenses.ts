@@ -37,6 +37,7 @@ const EXPENSE_FIELDS: OutgoingField[] = [
 function toExpenseInput(values: OutgoingFormValues, item?: ExpenseRow): ExpenseInput {
   const input: ExpenseInput = {
     name: String(values.name ?? ''),
+    bucket: 'expense',
     categoryId:
       values.categoryId === '' || values.categoryId === null ? null : Number(values.categoryId),
     isRecurring: Boolean(values.isRecurring),
@@ -114,7 +115,10 @@ export const expensesAdapter: OutgoingAdapter<ExpenseRow> = {
       : EXPENSE_FIELDS,
 
   async list(opts) {
-    const expenses = await listExpenses({ includeHidden: opts?.includeHidden })
+    const expenses = await listExpenses({
+      includeHidden: opts?.includeHidden,
+      bucket: 'expense',
+    })
     const trends = await Promise.all(
       expenses.map((expense) => getExpenseTrend(expense.id).catch(() => null))
     )

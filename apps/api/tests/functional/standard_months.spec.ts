@@ -1272,4 +1272,133 @@ test.group('StandardMonths / paid tracking', () => {
       response.body().expenses.lines.filter((l: { key: string }) => l.key.startsWith('expense-'))
     )
   })
+
+  test('separates wealth contributions from expenses and deducts them from net cash', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+
+    const salary = await IncomeSource.create({
+      userId: adam.id,
+      name: 'Salary',
+      expectedAmount: 5000,
+      frequency: 'monthly',
+      payDayOfMonth: 15,
+    })
+    await IncomeEntry.create({
+      incomeSourceId: salary.id,
+      year: 2026,
+      month: 2,
+      amount: 5000,
+    })
+
+    const savings = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+    })
+    const investments = await Expense.create({
+      name: 'Investments',
+      bucket: 'investment',
+      budgetAmount: 250,
+      isRecurring: true,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: savings.id,
+      occurredOn: DateTime.fromISO('2026-02-10'),
+      amount: 700,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: investments.id,
+      occurredOn: DateTime.fromISO('2026-02-10'),
+      amount: 300,
+    })
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    const body = response.body()
+
+    // Wealth is not spending.
+    assert.isEmpty(body.expenses.lines.filter((l: { key: string }) => l.key.startsWith('expense-')))
+    assert.equal(body.expenses.projectedTotal, 0)
+    assert.equal(body.expenses.actualTotal, 0)
+
+    assert.deepEqual(
+      body.wealth.lines.map((l: { key: string; bucket: string }) => ({
+        key: l.key,
+        bucket: l.bucket,
+      })),
+      [
+        { key: `expense-${savings.id}`, bucket: 'savings' },
+        { key: `expense-${investments.id}`, bucket: 'investment' },
+      ]
+    )
+    assert.equal(body.wealth.projectedTotal, 750)
+    assert.equal(body.wealth.actualTotal, 1000)
+
+    // Contributions still reduce the cash position.
+    assert.equal(body.projectedNet, 4250)
+    assert.equal(body.actualNet, 4000)
+  })
+
+  test('a wealth item still shows when excludeFromBudget is set', async ({ client, assert }) => {
+    const adam = await loginAsAdam()
+    const savings = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+      excludeFromBudget: true,
+    })
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    const body = response.body()
+    assert.lengthOf(body.wealth.lines, 1)
+    assert.equal(body.wealth.lines[0].key, `expense-${savings.id}`)
+    assert.isEmpty(body.expenses.lines.filter((l: { key: string }) => l.key.startsWith('expense-')))
+  })
+
+  test('a non-recurring wealth item shows its actual with no projected amount', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const shares = await Expense.create({
+      name: 'Share purchase',
+      bucket: 'investment',
+      isRecurring: false,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: shares.id,
+      occurredOn: DateTime.fromISO('2026-02-01'),
+      amount: 1000,
+    })
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    const body = response.body()
+    const line = body.wealth.lines.find((l: { key: string }) => l.key === `expense-${shares.id}`)
+    assert.isDefined(line)
+    assert.equal(line.bucket, 'investment')
+    assert.isNull(line.projected)
+    assert.equal(line.actual, 1000)
+    assert.equal(body.wealth.projectedTotal, 0)
+    assert.equal(body.wealth.actualTotal, 1000)
+    assert.equal(body.actualNet, -1000)
+  })
 })

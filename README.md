@@ -3,7 +3,8 @@
 A self-hosted household finance tracker for two people, replacing a
 years-old Excel workbook. Tracks utility bills (with rolling-average
 trends), recurring/annual bills, personal subscriptions, category-level
-monthly spend, and a "standard month" income vs. expense projection.
+monthly spend, savings/investment contributions tracked separately as
+"Wealth", and a "standard month" income vs. expense projection.
 
 Built for a single Docker container on a home server (unRAID) - no cloud
 dependency, one SQLite file holds everything.

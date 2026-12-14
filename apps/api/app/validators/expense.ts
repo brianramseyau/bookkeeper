@@ -1,7 +1,9 @@
 import vine from '@vinejs/vine'
+import { EXPENSE_BUCKETS } from '#services/expense_bucket'
 
 export const createExpenseValidator = vine.create({
   name: vine.string().trim().minLength(1).maxLength(80),
+  bucket: vine.enum(EXPENSE_BUCKETS).optional(),
   sortOrder: vine.number().optional(),
   budgetAmount: vine.number().min(0).nullable().optional(),
   isRecurring: vine.boolean().optional(),
@@ -11,6 +13,7 @@ export const createExpenseValidator = vine.create({
 
 export const updateExpenseValidator = vine.create({
   name: vine.string().trim().minLength(1).maxLength(80).optional(),
+  bucket: vine.enum(EXPENSE_BUCKETS).optional(),
   sortOrder: vine.number().optional(),
   budgetAmount: vine.number().min(0).nullable().optional(),
   isRecurring: vine.boolean().optional(),

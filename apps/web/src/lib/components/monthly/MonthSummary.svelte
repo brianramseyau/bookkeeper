@@ -9,11 +9,14 @@
 
   let { data }: Props = $props()
 
-  // Income minus Outgoing (not `data.actualNet`, which also folds in the
-  // carried-over balance) - so this cell reconciles visually with its two
-  // siblings rather than differing by exactly the carryover, which is
-  // already shown on its own in CarryoverCard right below.
-  const net = $derived(data.income.actualTotal - data.expenses.actualTotal)
+  // Income minus Outgoing minus Wealth (not `data.actualNet`, which also
+  // folds in the carried-over balance) - so this cell reconciles visually
+  // with its siblings rather than differing by exactly the carryover, which
+  // is already shown on its own in CarryoverCard right below. Wealth is not
+  // spending, but the money still left the joint account.
+  const net = $derived(
+    data.income.actualTotal - data.expenses.actualTotal - data.wealth.actualTotal
+  )
 
   const figures = $derived([
     {
@@ -25,6 +28,12 @@
     {
       label: 'Outgoing',
       value: formatCurrency(data.expenses.actualTotal),
+      tone: 'default' as const,
+      strong: true,
+    },
+    {
+      label: 'Wealth',
+      value: formatCurrency(data.wealth.actualTotal),
       tone: 'default' as const,
       strong: true,
     },
