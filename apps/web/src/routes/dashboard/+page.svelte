@@ -123,15 +123,6 @@
   const monthlyPosition = $derived(round2(currentMonthTotals.income - currentMonthTotals.expense))
   const monthlyPositionSign = $derived(signOf(monthlyPosition))
 
-  // Contributions into savings/investments for the viewed month. These are
-  // not expenses, but they do leave the joint account, so the net line below
-  // subtracts them.
-  const currentMonthWealth = $derived.by(() => {
-    if (!data) return 0
-    const { year, month } = data.currentMonth
-    return data.monthlyWealth.find((m) => m.year === year && m.month === month)?.total ?? 0
-  })
-
   // Joined by year/month key rather than array index - monthlyExpenses and
   // monthlyIncome both currently return the same 12-month window in the same
   // order, but a key join stays correct even if that alignment ever breaks
@@ -216,7 +207,7 @@
       />
       <StatCard
         label="Wealth contributions"
-        value={formatCurrency(currentMonthWealth)}
+        value={formatCurrency(d.currentMonth.wealthActual)}
         hint="Saved and invested this month"
       />
     </div>

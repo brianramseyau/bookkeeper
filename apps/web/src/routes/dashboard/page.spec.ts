@@ -422,6 +422,7 @@ describe('dashboard page', () => {
   it('shows this month’s wealth contributions separately from spending', async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue({
       ...baseSummary,
+      currentMonth: { ...baseSummary.currentMonth, wealthActual: 750 },
       monthlyWealth: [{ year: 2026, month: 3, total: 750 }],
       totalWealth: 750,
     })
