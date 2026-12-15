@@ -600,14 +600,22 @@
     error = null
     try {
       await deleteExpenseActual(target.actualId)
-      if (token === expenseEditToken) {
-        closeExpenseEdit()
-        toast.success('Entry deleted')
-      }
-      await refreshAfterMutation(requested)
     } catch (err) {
       if (token !== expenseEditToken) return
       error = err instanceof ApiError ? err.message : 'Failed to remove actual'
+      return
+    }
+    if (token === expenseEditToken) {
+      closeExpenseEdit()
+      toast.success('Entry deleted')
+    }
+    // The delete succeeded; a failed reload is a separate page-level problem.
+    // It must not be swallowed by the editor-token guard (closeExpenseEdit
+    // already advanced that token).
+    try {
+      await refreshAfterMutation(requested)
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to reload the month'
     }
   }
 </script>
