@@ -15,7 +15,7 @@ default page and Wealth sits beside the other primary screens.
 ### API / data
 
 - [x] Migration `alter_expenses_table_add_bucket`: add `bucket` string,
-      not-null default `expense`; backfill `savings`/`investment` by
+      not-null default `expense`; backfill `savings`/`investment` by exact
       case-insensitive expense or category name. `down()` drops the column
       under `PRAGMA foreign_keys = OFF/ON` with `disableTransactions = true`
       (expense child tables cascade on rebuild — see AGENTS.md).

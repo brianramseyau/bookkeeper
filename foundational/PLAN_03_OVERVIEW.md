@@ -27,8 +27,8 @@ alone doesn't describe the full bucket, so the combined area is called
    Savings/investment rows are still Expense rows internally; the UI presents
    them as Wealth.
 2. **Current data**: reclassify existing rows by a case-insensitive match on
-   the expense name **or** its category name (`%saving%` → savings,
-   `%invest%` → investment). The household currently has a "Savings" expense
+   the exact expense name **or** category name (`Savings` → savings,
+   `Investment`/`Investments` → investment). The household currently has a "Savings" expense
    and a "Savings" category; an "Investments" category exists but has no
    expense item yet.
 3. **Amounts are contributions**: monthly actuals are money moved into

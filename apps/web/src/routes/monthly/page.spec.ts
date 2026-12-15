@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { isRedirect } from '@sveltejs/kit'
 import { load } from './+page'
 
 function redirectFor(url: string) {
   try {
     load({ url: new URL(url) })
   } catch (error) {
-    return error as { status: number; location: string }
+    if (!isRedirect(error)) throw error
+    return error
   }
   throw new Error('Expected the legacy Monthly route to redirect')
 }

@@ -76,6 +76,11 @@
   // superseded by a newer request for the same month (A → B → A) - can't
   // clobber the data the picker currently points at.
   let requestSeq = 0
+  // Freshness for the two halves of a fetch. A data-only paid refresh must not
+  // discard income entries, but it must still stop an older month response
+  // from replacing the newer data. Track them separately.
+  let dataSeq = 0
+  let entriesSeq = 0
   let data = $state<StandardMonthResult | null>(null)
   let sources = $state<IncomeSource[]>([])
   let entries = $state<IncomeEntry[]>([])
@@ -147,6 +152,8 @@
   // reappearing) on every Prev/Next/This Month click.
   async function load() {
     const requested = `${year}-${month}`
+    const dataRequest = ++dataSeq
+    const entriesRequest = ++entriesSeq
     const seq = ++requestSeq
     if (!data) loading = true
     error = null
@@ -162,9 +169,9 @@
       // under the new heading, and leave `dataKey`/`requestSeq` so `stale`
       // stays true until the latest request lands.
       if (seq !== requestSeq) return
-      data = monthResult
+      if (dataRequest === dataSeq) data = monthResult
       sources = sourceList
-      entries = entryList
+      if (entriesRequest === entriesSeq) entries = entryList
       users = userList
       dataKey = requested
     } catch (err) {
@@ -340,12 +347,15 @@
   // `data`. Keeping it is what lets `refreshAfterMutation` tell when a partial
   // refresh is safe.
   async function refreshMonth() {
-    // Deliberately does not touch `requestSeq`: a data-only refresh must not
-    // supersede an in-flight `refreshIncome`, or the newly logged income
-    // entries would be discarded and the placeholder could be accepted twice.
+    // Deliberately does not touch `requestSeq`/`entriesSeq`: a data-only
+    // refresh must not supersede an in-flight `refreshIncome`, or the newly
+    // logged income entries would be discarded and the placeholder could be
+    // accepted twice. `dataSeq` still stops an older response from replacing
+    // newer month data.
     const requested = `${year}-${month}`
+    const dataRequest = ++dataSeq
     const result = await getStandardMonth(year, month)
-    if (requested !== currentKey) return
+    if (requested !== currentKey || dataRequest !== dataSeq) return
     data = result
   }
 
@@ -369,14 +379,19 @@
   // list and the totals derived from it.
   async function refreshIncome() {
     const requested = `${year}-${month}`
+    const dataRequest = ++dataSeq
+    const entriesRequest = ++entriesSeq
     const seq = ++requestSeq
     const [monthResult, entryList] = await Promise.all([
       getStandardMonth(year, month),
       listIncomeEntries(year, month),
     ])
     if (seq !== requestSeq) return
-    data = monthResult
-    entries = entryList
+    // Apply each half only if it is still the freshest: a paid refresh may
+    // have landed newer data while this entry fetch was in flight, and the
+    // entries must still be kept.
+    if (dataRequest === dataSeq) data = monthResult
+    if (entriesRequest === entriesSeq) entries = entryList
     dataKey = requested
   }
 

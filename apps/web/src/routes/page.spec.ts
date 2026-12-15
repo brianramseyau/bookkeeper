@@ -1888,8 +1888,10 @@ describe('month page', () => {
 
     expect(await screen.findByRole('heading', { name: 'Wealth' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Savings' })).toHaveAttribute('href', '/wealth/99')
-    // The summary strip includes a Wealth figure and subtracts it from Net.
-    expect(screen.getByText('Wealth', { selector: 'dt' })).toBeInTheDocument()
-    expect(screen.getAllByText('$700.00').length).toBeGreaterThan(0)
+    // Scope to the summary strip: the contribution row also shows $700.00, so
+    // an unscoped match would not prove the summary uses the actual total.
+    const summary = screen.getByText('Wealth', { selector: 'dt' }).closest('dl')!
+    expect(within(summary).getByText('$700.00')).toBeInTheDocument()
+    expect(within(summary).getByText('+$3,570.00')).toBeInTheDocument()
   })
 })

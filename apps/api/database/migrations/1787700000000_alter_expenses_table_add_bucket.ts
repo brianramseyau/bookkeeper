@@ -30,22 +30,27 @@ export default class extends BaseSchema {
     this.schema.raw('PRAGMA foreign_keys = ON')
 
     // One-time reclassification of the rows that existed before buckets.
-    // Match on the expense's own name OR the name of the category it is
-    // tagged with, case-insensitively. Investment is applied first so a
-    // category matching both words cannot end up as savings.
+    // Only positively identified contribution rows are moved: an exact
+    // Savings/Investments expense name or category. A broad substring match
+    // would also catch things like "Investment fees" or an "Account fees"
+    // expense filed under a "Savings account" category, turning real spending
+    // into Wealth. Investment is applied first so a row matching both cannot
+    // end up as savings.
     this.schema.raw(`
       UPDATE expenses
       SET bucket = 'investment'
-      WHERE lower(name) LIKE '%invest%'
-         OR category_id IN (SELECT id FROM categories WHERE lower(name) LIKE '%invest%')
+      WHERE lower(trim(name)) IN ('investment', 'investments')
+         OR category_id IN (
+           SELECT id FROM categories WHERE lower(trim(name)) IN ('investment', 'investments')
+         )
     `)
     this.schema.raw(`
       UPDATE expenses
       SET bucket = 'savings'
       WHERE bucket = 'expense'
         AND (
-          lower(name) LIKE '%saving%'
-          OR category_id IN (SELECT id FROM categories WHERE lower(name) LIKE '%saving%')
+          lower(trim(name)) = 'savings'
+          OR category_id IN (SELECT id FROM categories WHERE lower(trim(name)) = 'savings')
         )
     `)
   }
