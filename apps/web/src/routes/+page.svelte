@@ -80,7 +80,9 @@
   // discard income entries, but it must still stop an older month response
   // from replacing the newer data. Track them separately.
   let dataSeq = 0
+  let dataAppliedSeq = 0
   let entriesSeq = 0
+  let entriesAppliedSeq = 0
   let data = $state<StandardMonthResult | null>(null)
   let sources = $state<IncomeSource[]>([])
   let entries = $state<IncomeEntry[]>([])
@@ -169,11 +171,21 @@
       // under the new heading, and leave `dataKey`/`requestSeq` so `stale`
       // stays true until the latest request lands.
       if (seq !== requestSeq) return
-      if (dataRequest === dataSeq) data = monthResult
+      let appliedData = false
+      let appliedEntries = false
+      if (dataRequest > dataAppliedSeq) {
+        data = monthResult
+        dataAppliedSeq = dataRequest
+        appliedData = true
+      }
       sources = sourceList
-      if (entriesRequest === entriesSeq) entries = entryList
+      if (entriesRequest > entriesAppliedSeq) {
+        entries = entryList
+        entriesAppliedSeq = entriesRequest
+        appliedEntries = true
+      }
       users = userList
-      dataKey = requested
+      if (appliedData || appliedEntries) dataKey = requested
     } catch (err) {
       if (seq !== requestSeq) return
       error = err instanceof ApiError ? err.message : 'Failed to load monthly view'
@@ -355,8 +367,13 @@
     const requested = `${year}-${month}`
     const dataRequest = ++dataSeq
     const result = await getStandardMonth(year, month)
-    if (requested !== currentKey || dataRequest !== dataSeq) return
-    data = result
+    if (requested !== currentKey) return
+    // Only a successful response claims freshness. If this request fails, the
+    // older in-flight income refresh can still apply its valid totals.
+    if (dataRequest > dataAppliedSeq) {
+      data = result
+      dataAppliedSeq = dataRequest
+    }
   }
 
   // The refresh to run after a data-only mutation. `refreshMonth` alone is
@@ -387,12 +404,22 @@
       listIncomeEntries(year, month),
     ])
     if (seq !== requestSeq) return
-    // Apply each half only if it is still the freshest: a paid refresh may
-    // have landed newer data while this entry fetch was in flight, and the
-    // entries must still be kept.
-    if (dataRequest === dataSeq) data = monthResult
-    if (entriesRequest === entriesSeq) entries = entryList
-    dataKey = requested
+    // Apply each half only if it is still fresher than the last successfully
+    // applied response. A newer request that fails must not make this valid
+    // response look stale; that was leaving income totals at $0.
+    let appliedData = false
+    let appliedEntries = false
+    if (dataRequest > dataAppliedSeq) {
+      data = monthResult
+      dataAppliedSeq = dataRequest
+      appliedData = true
+    }
+    if (entriesRequest > entriesAppliedSeq) {
+      entries = entryList
+      entriesAppliedSeq = entriesRequest
+      appliedEntries = true
+    }
+    if (appliedData || appliedEntries) dataKey = requested
   }
 
   async function togglePaid(line: StandardMonthLine, paid: boolean) {
