@@ -339,24 +339,41 @@ export class StandardMonthService {
       expensePayments.map((payment) => [payment.expenseId, payment.paid])
     )
     for (const expense of expenses) {
-      // Removed expenses stay hidden even if they have a payment record.
-      if (!expense.isActive) continue
+      const isWealth = expense.bucket !== 'expense'
 
       // A spending expense can opt out of Monthly via `excludeFromBudget`
       // (e.g. Credit Card, whose spend shows under other rows). Wealth is
       // never spending, so it always belongs in its own section.
-      if (expense.bucket === 'expense' && expense.excludeFromBudget) continue
-      const targetLines = expense.bucket === 'expense' ? lines : wealthLines
-
-      // Same history rule as bills and subscriptions above - a paused or
-      // archived expense still counts in a month it was actually paid, and
-      // an existing payment record keeps its line editable after unticking.
-      if (!expensePaidById.has(expense.id) && !isOutgoingVisibleForMonth(expense, false)) continue
+      if (!isWealth && expense.excludeFromBudget) continue
 
       const actuals = await ExpenseMonthlyActual.query().where('expenseId', expense.id)
       const thisMonthActuals = actuals.filter(
         (actual) => actual.occurredOn.year === year && actual.occurredOn.month === month
       )
+      const hasPayment = expensePaidById.has(expense.id)
+      const hasActualThisMonth = thisMonthActuals.length > 0
+
+      // Removed spending stays hidden even with a payment record. Wealth is
+      // different: a logged contribution is money that actually left the
+      // account, so it keeps its line (and net-cash effect) after archiving.
+      if (!expense.isActive) {
+        if (!isWealth) continue
+        if (!hasPayment && !hasActualThisMonth) continue
+      }
+
+      // Same history rule as bills and subscriptions above - a paused or
+      // archived expense still counts in a month it was actually paid, or
+      // (for Wealth) a month it has a logged contribution, and an existing
+      // payment record keeps its line editable after unticking.
+      if (
+        !hasPayment &&
+        !isOutgoingVisibleForMonth(expense, false) &&
+        (!isWealth || !hasActualThisMonth)
+      ) {
+        continue
+      }
+
+      const targetLines = isWealth ? wealthLines : lines
 
       // A non-recurring expense (e.g. a one-off like Flights) only ever
       // gets a line in the month it actually happened - there's nothing to

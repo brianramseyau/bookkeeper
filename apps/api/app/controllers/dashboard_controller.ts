@@ -222,10 +222,28 @@ export default class DashboardController {
       ? await ExpenseMonthlyActual.query().whereIn('expenseId', wealthExpenseIds)
       : []
 
-    const totals = new Map<string, number>()
+    // Round each expense's monthly subtotal before adding it to the month,
+    // matching StandardMonthService's per-line rounding. Rounding only after
+    // summing raw actuals could make the Dashboard's Wealth tile disagree
+    // with Monthly by a cent on sub-cent values.
+    const perExpenseMonth = new Map<string, { year: number; month: number; total: number }>()
     for (const actual of actuals) {
-      const key = `${actual.occurredOn.year}-${actual.occurredOn.month}`
-      totals.set(key, (totals.get(key) ?? 0) + actual.amount)
+      const key = `${actual.expenseId}-${actual.occurredOn.year}-${actual.occurredOn.month}`
+      const entry = perExpenseMonth.get(key)
+      if (entry) entry.total += actual.amount
+      else {
+        perExpenseMonth.set(key, {
+          year: actual.occurredOn.year,
+          month: actual.occurredOn.month,
+          total: actual.amount,
+        })
+      }
+    }
+
+    const totals = new Map<string, number>()
+    for (const { year, month, total } of perExpenseMonth.values()) {
+      const key = `${year}-${month}`
+      totals.set(key, (totals.get(key) ?? 0) + round(total))
     }
 
     const months: { year: number; month: number; total: number }[] = []

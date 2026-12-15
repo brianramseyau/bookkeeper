@@ -110,6 +110,9 @@
   let expenseEditSubmitting = $state(false)
   let expenseEditError = $state<string | null>(null)
   let savingPaidKey = $state<string | null>(null)
+  // Identifies the current editor intent. Opening, closing, or changing month
+  // bumps it, so an older async lookup/save can't replace a newer sheet.
+  let expenseEditToken = 0
 
   // Re-fetches whenever the shared month changes (the picker lives in the
   // app shell, so a step made there - or one made on Dashboard before
@@ -127,6 +130,8 @@
   })
 
   function closeSheets() {
+    expenseEditToken += 1
+    expenseEditSubmitting = false
     expenseEditOpen = false
     expenseEditTarget = null
     entryEditOpen = false
@@ -335,9 +340,12 @@
   // `data`. Keeping it is what lets `refreshAfterMutation` tell when a partial
   // refresh is safe.
   async function refreshMonth() {
-    const seq = ++requestSeq
+    // Deliberately does not touch `requestSeq`: a data-only refresh must not
+    // supersede an in-flight `refreshIncome`, or the newly logged income
+    // entries would be discarded and the placeholder could be accepted twice.
+    const requested = `${year}-${month}`
     const result = await getStandardMonth(year, month)
-    if (seq !== requestSeq) return
+    if (requested !== currentKey) return
     data = result
   }
 
@@ -408,6 +416,8 @@
   const wealthLines = $derived(data?.wealth.lines ?? [])
 
   function closeExpenseEdit() {
+    expenseEditToken += 1
+    expenseEditSubmitting = false
     expenseEditOpen = false
     expenseEditTarget = null
     expenseEditError = null
@@ -415,6 +425,8 @@
 
   async function openEditExpense(line: StandardMonthLine) {
     error = null
+    const token = ++expenseEditToken
+    expenseEditSubmitting = false
     if (line.key.startsWith('utility-')) {
       expenseEditError = null
       expenseEditTarget = { mode: 'utility', line }
@@ -438,9 +450,9 @@
       const requested = `${year}-${month}`
       try {
         const actuals = await listExpenseActuals(expenseId, year, month)
-        // The month may have moved on while the actuals were loading; opening
-        // the sheet now would target a line that belongs to the old month.
-        if (requested !== currentKey) return
+        // The month may have moved on, or another row may have been opened,
+        // while these actuals were loading - don't replace that newer intent.
+        if (token !== expenseEditToken || requested !== currentKey) return
         if (actuals.length === 0) {
           expenseEditTarget = { mode: 'expense-add', line, expenseId }
         } else if (actuals.length === 1) {
@@ -456,7 +468,7 @@
         expenseEditError = null
         expenseEditOpen = true
       } catch (err) {
-        if (requested !== currentKey) return
+        if (token !== expenseEditToken || requested !== currentKey) return
         error = err instanceof ApiError ? err.message : 'Failed to load actuals'
       }
     }
@@ -470,6 +482,7 @@
       return
     }
     const requested = currentKey
+    const token = expenseEditToken
     expenseEditSubmitting = true
     expenseEditError = null
     error = null
@@ -512,13 +525,17 @@
         return
       }
     } catch (err) {
+      if (token !== expenseEditToken) return
       expenseEditError = err instanceof ApiError ? err.message : 'Failed to save actual'
       expenseEditSubmitting = false
       return
     }
-    closeExpenseEdit()
-    expenseEditSubmitting = false
-    toast.success(target.mode === 'expense-add' ? 'Entry added' : 'Changes saved')
+    // A newer editor (or a month change) owns the sheet now; still refresh
+    // the month data below, but don't close or toast over that newer intent.
+    if (token === expenseEditToken) {
+      closeExpenseEdit()
+      toast.success(target.mode === 'expense-add' ? 'Entry added' : 'Changes saved')
+    }
     // The sheet is closed now, so a failed re-fetch has to surface on the
     // page rather than in the sheet's own (now unmounted) error.
     try {
@@ -532,6 +549,7 @@
     const target = expenseEditTarget
     if (!target || target.mode !== 'expense-edit' || target.actualId === undefined) return
     const requested = currentKey
+    const token = expenseEditToken
     const confirmed = await confirmDestructive({
       title: `Delete this ${target.line.label} entry?`,
       description: 'This cannot be undone.',
@@ -540,10 +558,13 @@
     error = null
     try {
       await deleteExpenseActual(target.actualId)
-      closeExpenseEdit()
-      toast.success('Entry deleted')
+      if (token === expenseEditToken) {
+        closeExpenseEdit()
+        toast.success('Entry deleted')
+      }
       await refreshAfterMutation(requested)
     } catch (err) {
+      if (token !== expenseEditToken) return
       error = err instanceof ApiError ? err.message : 'Failed to remove actual'
     }
   }

@@ -838,4 +838,35 @@ test.group('Dashboard / summary', () => {
       .categoryBreakdown.find((c: { name: string }) => c.name === 'Household')
     assert.isUndefined(entry)
   })
+
+  test('groups multiple actuals for one wealth expense before rounding', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const today = DateTime.local()
+    const savings = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: savings.id,
+      occurredOn: DateTime.local(today.year, today.month, 1),
+      amount: 100,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: savings.id,
+      occurredOn: DateTime.local(today.year, today.month, 20),
+      amount: 50,
+    })
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+    const body = response.body()
+    const currentWealth = body.monthlyWealth.find(
+      (m: { year: number; month: number }) => m.year === today.year && m.month === today.month
+    )
+    assert.equal(currentWealth.total, 150)
+  })
 })

@@ -247,10 +247,15 @@ describe('NetPositionTrendChart', () => {
     // 1000 - 200 - 300 = 500, not 800.
     expect(screen.getByText('$500.00')).toBeInTheDocument()
 
+    // Close the table first - its cells also contain $300/$500, so hovering
+    // while it is open would let these assertions pass even if the tooltip
+    // wealth row were gone.
+    await user.click(screen.getByRole('button', { name: 'Hide table' }))
     const svg = stubBoundingRect(container)
     await fireEvent.pointerMove(svg, { clientX: 10, clientY: 100 })
-    expect(screen.getAllByText('$300.00').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('$500.00').length).toBeGreaterThan(0)
+    expect(screen.getByText('Wealth')).toBeInTheDocument()
+    expect(screen.getByText('$300.00')).toBeInTheDocument()
+    expect(screen.getByText('$500.00')).toBeInTheDocument()
   })
 
   it('renders the chart when only wealth contributions exist', () => {

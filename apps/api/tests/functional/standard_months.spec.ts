@@ -1401,4 +1401,135 @@ test.group('StandardMonths / paid tracking', () => {
     assert.equal(body.wealth.actualTotal, 1000)
     assert.equal(body.actualNet, -1000)
   })
+
+  test('an archived wealth item with a logged contribution still reduces net cash', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const savings = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+    })
+    savings.isArchived = true
+    await savings.save()
+    await ExpenseMonthlyActual.create({
+      expenseId: savings.id,
+      occurredOn: DateTime.fromISO('2026-02-10'),
+      amount: 100,
+    })
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    const body = response.body()
+    const line = body.wealth.lines.find((l: { key: string }) => l.key === `expense-${savings.id}`)
+    assert.isDefined(line)
+    assert.equal(line.actual, 100)
+    assert.equal(body.wealth.actualTotal, 100)
+    assert.equal(body.actualNet, -100)
+  })
+
+  test('an archived wealth item with a payment record but no contribution still appears', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const savings = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+    })
+    savings.isArchived = true
+    await savings.save()
+    await ExpensePayment.create({
+      expenseId: savings.id,
+      year: 2026,
+      month: 2,
+      paid: true,
+    })
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    const body = response.body()
+    const line = body.wealth.lines.find((l: { key: string }) => l.key === `expense-${savings.id}`)
+    assert.isDefined(line)
+    assert.isNull(line.actual)
+    assert.equal(body.wealth.actualTotal, 0)
+  })
+
+  test('an archived wealth item with no payment or contribution is hidden', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const savings = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+    })
+    savings.isArchived = true
+    await savings.save()
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    assert.isEmpty(response.body().wealth.lines)
+  })
+
+  test('removed wealth keeps a logged contribution but hides one with neither payment nor contribution', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const logged = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+    })
+    logged.isActive = false
+    await logged.save()
+    await ExpenseMonthlyActual.create({
+      expenseId: logged.id,
+      occurredOn: DateTime.fromISO('2026-02-10'),
+      amount: 100,
+    })
+
+    const empty = await Expense.create({
+      name: 'Investments',
+      bucket: 'investment',
+      budgetAmount: 250,
+      isRecurring: true,
+    })
+    empty.isActive = false
+    await empty.save()
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    const body = response.body()
+    const keys = body.wealth.lines.map((l: { key: string }) => l.key)
+    assert.include(keys, `expense-${logged.id}`)
+    assert.notInclude(keys, `expense-${empty.id}`)
+    assert.equal(body.wealth.actualTotal, 100)
+    assert.equal(body.actualNet, -100)
+  })
 })

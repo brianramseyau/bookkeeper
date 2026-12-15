@@ -63,6 +63,19 @@ describe('MonthSummary', () => {
     expect(screen.getByText('+$3,070.00')).toBeInTheDocument()
   })
 
+  it('rounds a balanced month to zero instead of showing -$0.00', () => {
+    render(MonthSummary, {
+      data: makeData({
+        income: { lines: [], projectedTotal: 0, actualTotal: 0.3 },
+        expenses: { lines: [], projectedTotal: 0, actualTotal: 0.2 },
+        wealth: { lines: [], projectedTotal: 0, actualTotal: 0.1 },
+      }),
+    })
+
+    const net = screen.getByText('+$0.00')
+    expect(net).toHaveClass('text-in')
+  })
+
   it('does not truncate large figures', () => {
     const { container } = render(MonthSummary, {
       data: makeData({

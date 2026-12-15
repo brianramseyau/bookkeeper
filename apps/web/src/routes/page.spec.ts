@@ -834,8 +834,9 @@ describe('month page', () => {
     const rows = (await screen.findAllByRole('listitem')).filter(
       (li) => li.textContent?.includes('Groceries') || li.textContent?.includes('Electricity')
     )
-    expect(rows[0]!.textContent).toContain('Groceries')
-    expect(rows[1]!.textContent).toContain('Electricity')
+    expect(rows.length).toBeGreaterThanOrEqual(2)
+    expect(rows[0]?.textContent).toContain('Groceries')
+    expect(rows[1]?.textContent).toContain('Electricity')
   })
 
   it('shows a red chip for an overdue line with no actual recorded yet', async () => {
@@ -1195,9 +1196,8 @@ describe('month page', () => {
     const user = userEvent.setup()
     render(MonthPage)
 
-    // Groceries (paid) sorts first, Electricity (unpaid, the utility line) second.
-    const checkboxes = await screen.findAllByRole('checkbox', { name: /^Paid/ })
-    await user.click(checkboxes[1]!)
+    // Electricity is the unpaid utility line in this fixture.
+    await user.click(await screen.findByRole('checkbox', { name: 'Paid: Electricity' }))
 
     await waitFor(() => expect(upsertUtilityBill).toHaveBeenCalledWith(1, 2026, 3, 110, true))
     await waitFor(() => expect(getStandardMonth).toHaveBeenCalledTimes(2))
@@ -1410,8 +1410,7 @@ describe('month page', () => {
     const user = userEvent.setup()
     render(MonthPage)
 
-    const checkboxes = await screen.findAllByRole('checkbox', { name: /^Paid/ })
-    await user.click(checkboxes[1]!)
+    await user.click(await screen.findByRole('checkbox', { name: 'Paid: Electricity' }))
 
     expect(await screen.findByText('Could not update paid status')).toBeInTheDocument()
   })

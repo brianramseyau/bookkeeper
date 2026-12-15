@@ -3,4 +3,4 @@
   import { wealthAdapter } from '$lib/outgoings/wealth'
 </script>
 
-<OutgoingsList adapter={wealthAdapter} />
+<OutgoingsList adapter={wealthAdapter} addDefaults={{ bucket: 'savings' }} />

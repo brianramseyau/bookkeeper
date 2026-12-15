@@ -32,7 +32,11 @@ describe('WealthContributionsCard', () => {
       onTogglePaid: vi.fn(),
     })
 
-    expect(screen.getByText('No wealth contributions this month.')).toBeInTheDocument()
+    expect(screen.getByText(/No wealth contributions this month/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add a wealth item' })).toHaveAttribute(
+      'href',
+      '/wealth'
+    )
   })
 
   it('shows each contribution with its type and links to the Wealth detail page', () => {
@@ -50,6 +54,20 @@ describe('WealthContributionsCard', () => {
     expect(screen.getAllByText('Savings').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Investments').length).toBeGreaterThan(0)
     expect(screen.getAllByText('$700.00').length).toBe(2)
+  })
+
+  it('shows when an unconfirmed payment is assumed paid', () => {
+    render(WealthContributionsCard, {
+      year: 2026,
+      month: 2,
+      lines: [makeLine({ estimated: true, paid: true })],
+      savingPaidKey: null,
+      onStartEdit: vi.fn(),
+      onTogglePaid: vi.fn(),
+    })
+
+    expect(screen.getByText('Assumed paid')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Paid: Savings' })).toHaveClass('accent-due')
   })
 
   it('forwards paid toggles and edit clicks', async () => {

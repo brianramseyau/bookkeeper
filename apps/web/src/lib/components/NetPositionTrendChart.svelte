@@ -302,6 +302,7 @@
           {#if (hovered.entry.wealth ?? 0) !== 0}
             <p class="flex items-center gap-1.5">
               <span class="size-2 rounded-sm" style="background: {AXIS_TEXT_COLOR}"></span>
+              <span class="text-muted-ink">Wealth</span>
               <span class="text-ink">{formatCurrency(hovered.entry.wealth ?? 0)}</span>
             </p>
           {/if}

@@ -39,7 +39,10 @@
   </div>
 
   {#if lines.length === 0}
-    <p class="text-muted-foreground text-sm">No wealth contributions this month.</p>
+    <p class="text-muted-foreground text-sm">
+      No wealth contributions this month.
+      <a href="/wealth" class="text-primary hover:underline">Add a wealth item</a> to start tracking them.
+    </p>
   {:else}
     <ul class="divide-border divide-y">
       {#each lines as line (line.key)}
@@ -54,7 +57,10 @@
               onchange={(e) => onTogglePaid(line, e.currentTarget.checked)}
               aria-label="Paid: {line.label}"
               title={paidTooltip(line, year, month)}
-              class="size-4 rounded disabled:cursor-not-allowed disabled:opacity-40"
+              class={[
+                'size-4 rounded disabled:cursor-not-allowed disabled:opacity-40',
+                line.estimated && 'accent-due',
+              ]}
             />
           </label>
           <div class="min-w-0 flex-1">
@@ -67,12 +73,17 @@
                 {line.label}
               {/if}
             </p>
-            <p class="mt-0.5">
+            <p class="mt-0.5 flex flex-wrap items-center gap-1.5">
               <span
                 class="bg-ground text-muted-foreground rounded-full px-2 py-0.5 text-[11px] font-medium"
               >
                 {bucketLabel(line.bucket)}
               </span>
+              {#if line.estimated}
+                <span class="bg-due-tint text-due rounded-full px-2 py-0.5 text-[11px] font-medium">
+                  Assumed paid
+                </span>
+              {/if}
             </p>
           </div>
           <div class="flex shrink-0 flex-col items-end gap-0.5 text-right">

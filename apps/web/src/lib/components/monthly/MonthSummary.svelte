@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { StandardMonthResult } from '$lib/api/standard-month'
-  import { formatCurrency } from '$lib/format'
+  import { formatCurrency, round2 } from '$lib/format'
   import SummaryStrip from '$lib/components/app/SummaryStrip.svelte'
 
   interface Props {
@@ -14,8 +14,11 @@
   // with its siblings rather than differing by exactly the carryover, which
   // is already shown on its own in CarryoverCard right below. Wealth is not
   // spending, but the money still left the joint account.
+  // Round to cents before choosing a sign/tone: floating-point residue can
+  // make an exactly balanced month format as "-$0.00" and pick the deficit
+  // colour. `|| 0` also normalises a negative zero.
   const net = $derived(
-    data.income.actualTotal - data.expenses.actualTotal - data.wealth.actualTotal
+    round2(data.income.actualTotal - data.expenses.actualTotal - data.wealth.actualTotal) || 0
   )
 
   const figures = $derived([

@@ -37,12 +37,17 @@ const EXPENSE_FIELDS: OutgoingField[] = [
 function toExpenseInput(values: OutgoingFormValues, item?: ExpenseRow): ExpenseInput {
   const input: ExpenseInput = {
     name: String(values.name ?? ''),
-    bucket: 'expense',
     categoryId:
       values.categoryId === '' || values.categoryId === null ? null : Number(values.categoryId),
     isRecurring: Boolean(values.isRecurring),
     excludeFromBudget: Boolean(values.excludeFromBudget),
   }
+  // Only a create needs the bucket - an update must preserve whatever the
+  // row already stores. A migrated Savings item can still be opened through
+  // its old `/expenses/:id` bookmark, and a name-only save there must not
+  // silently turn it into spending.
+  if (!item) input.bucket = 'expense'
+
   // A budget with itemized lines owns its amount - the API derives it from
   // the items (see ExpensesController's budget-item sync), and the edit form
   // drops the field entirely for those, so don't send it.

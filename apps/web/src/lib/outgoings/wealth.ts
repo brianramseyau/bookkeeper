@@ -9,7 +9,12 @@ import {
 } from '$lib/api/expenses'
 import { getExpenseTrend, type ExpenseTrend } from '$lib/api/expense-actuals'
 import { formatCurrency } from '$lib/format'
-import { bucketLabel, WEALTH_BUCKETS, type ExpenseBucket } from '$lib/expense-bucket'
+import {
+  bucketLabel,
+  isWealthBucket,
+  WEALTH_BUCKETS,
+  type ExpenseBucket,
+} from '$lib/expense-bucket'
 import { lifecycleState } from '$lib/lifecycle'
 import { byName, byValueDesc } from './sort'
 import type { OutgoingAdapter, OutgoingField, OutgoingFormValues, OutgoingTrend } from './types'
@@ -49,19 +54,27 @@ const WEALTH_FIELDS: OutgoingField[] = [
   },
 ]
 
-function toWealthInput(values: OutgoingFormValues): ExpenseInput {
+function toWealthInput(values: OutgoingFormValues, item?: WealthRow): ExpenseInput {
   const bucket: ExpenseBucket = values.bucket === 'investment' ? 'investment' : 'savings'
-  return {
+  const input: ExpenseInput = {
     name: String(values.name ?? ''),
     bucket,
     categoryId:
       values.categoryId === '' || values.categoryId === null ? null : Number(values.categoryId),
     isRecurring: Boolean(values.isRecurring),
-    budgetAmount:
+  }
+
+  // A contribution target backed by itemized plan lines is derived from them
+  // (see ExpenseBudgetItemsController), so sending the field would silently
+  // store a value the API then ignores. Drop it, same as the spending adapter.
+  if (!item || item.budgetItemCount === 0) {
+    input.budgetAmount =
       values.budgetAmount === '' || values.budgetAmount === null
         ? null
-        : Number(values.budgetAmount),
+        : Number(values.budgetAmount)
   }
+
+  return input
 }
 
 export const wealthAdapter: OutgoingAdapter<WealthRow> = {
@@ -104,6 +117,10 @@ export const wealthAdapter: OutgoingAdapter<WealthRow> = {
     { key: 'category', label: 'Category' },
   ],
   fields: WEALTH_FIELDS,
+  editFieldsFor: (item) =>
+    item.budgetItemCount > 0
+      ? WEALTH_FIELDS.filter((field) => field.key !== 'budgetAmount')
+      : WEALTH_FIELDS,
 
   async list(opts) {
     const items = await listExpenses({
@@ -115,9 +132,17 @@ export const wealthAdapter: OutgoingAdapter<WealthRow> = {
     )
     return items.map((item, index) => ({ ...item, trend: trends[index] ?? null }))
   },
-  get: (id) => getExpense(id),
+  async get(id) {
+    const item = await getExpense(id)
+    // A spending item opened through an old/bookmarked wealth URL must not be
+    // silently reclassified by the wealth converter - send it back.
+    if (!isWealthBucket(item.bucket)) {
+      throw new Error('This item is not a wealth item')
+    }
+    return item
+  },
   create: (values) => createExpense(toWealthInput(values)),
-  update: (id, values) => updateExpense(id, toWealthInput(values)),
+  update: (id, values, item) => updateExpense(id, toWealthInput(values, item)),
   setLifecycle: (id, patch) => updateExpense(id, patch),
   remove: (id) => deleteExpense(id),
   trend: (id) => getExpenseTrend(id) as Promise<OutgoingTrend>,
