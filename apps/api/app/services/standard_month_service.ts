@@ -374,6 +374,10 @@ export class StandardMonthService {
       }
 
       const targetLines = isWealth ? wealthLines : lines
+      // A past month kept only because money actually moved (a logged
+      // contribution/payment) is history, not an ongoing plan - don't project
+      // a paused/archived/removed wealth item forward into this month's totals.
+      const isRetainedHistory = !expense.isActive || !isOutgoingVisibleForMonth(expense, false)
 
       // A non-recurring expense (e.g. a one-off like Flights) only ever
       // gets a line in the month it actually happened - there's nothing to
@@ -413,16 +417,19 @@ export class StandardMonthService {
         }))
       )
 
+      // The `?? 0` fallback can only fire when budgetAmount is null AND
+      // trend.average is null, but the guard above (actuals.length === 0
+      // && budgetAmount === null -> continue) already excludes exactly that
+      // case, so one of the two is always set by this point.
+      /* c8 ignore next */
+      let projected: number | null = expense.budgetAmount ?? trend.average ?? 0
+      if (isWealth && isRetainedHistory) projected = null
+
       targetLines.push({
         key: `expense-${expense.id}`,
         bucket: expense.bucket as ExpenseBucket,
         label: expense.name,
-        // The `?? 0` fallback can only fire when budgetAmount is null AND
-        // trend.average is null, but the guard above (actuals.length === 0
-        // && budgetAmount === null -> continue) already excludes exactly
-        // that case, so one of the two is always set by this point.
-        /* c8 ignore next */
-        projected: expense.budgetAmount ?? trend.average ?? 0,
+        projected,
         actual:
           thisMonthActuals.length > 0
             ? round(thisMonthActuals.reduce((sum, actual) => sum + actual.amount, 0))
