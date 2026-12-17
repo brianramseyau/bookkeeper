@@ -19,6 +19,17 @@ function setPageUrl(url: string) {
   page.url = new URL(url) as unknown as typeof page.url
 }
 
+const baseForecast: DashboardSummary['forecast'] = {
+  start: { year: 2026, month: 4 },
+  end: { year: 2027, month: 3 },
+  inflationRate: 0.03,
+  openingBalance: 0,
+  openingBalanceSet: false,
+  months: [],
+  totals: { income: 0, expenses: 0, wealth: 0, net: 0 },
+  closingPosition: 0,
+}
+
 const baseSummary: DashboardSummary = {
   currentMonth: {
     year: 2026,
@@ -35,6 +46,7 @@ const baseSummary: DashboardSummary = {
   totalIncome: 0,
   monthlyIncome: [],
   totalWealth: 0,
+  forecast: baseForecast,
 }
 
 describe('dashboard page', () => {
@@ -100,6 +112,46 @@ describe('dashboard page', () => {
 
     expect(await screen.findByRole('heading', { name: 'Right now' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Over time' })).toBeInTheDocument()
+  })
+
+  it('shows the next 12 months forecast', async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValue({
+      ...baseSummary,
+      forecast: {
+        start: { year: 2026, month: 4 },
+        end: { year: 2027, month: 3 },
+        inflationRate: 0.03,
+        openingBalance: 0,
+        openingBalanceSet: false,
+        months: Array.from({ length: 12 }, (_, index) => ({
+          year: index < 9 ? 2026 : 2027,
+          month: ((3 + index) % 12) + 1,
+          income: 1000,
+          expenses: 500,
+          wealth: 0,
+          net: 500,
+          position: 500 * (index + 1),
+        })),
+        totals: { income: 12000, expenses: 6000, wealth: 0, net: 6000 },
+        closingPosition: 6000,
+      },
+    })
+    render(DashboardPage)
+
+    expect(await screen.findByRole('heading', { name: 'Next 12 months' })).toBeInTheDocument()
+    expect(screen.getByText('$12,000.00')).toBeInTheDocument()
+    // Projected net and closing position are both +$6,000 with no carryover.
+    expect(screen.getAllByText('+$6,000.00')).toHaveLength(2)
+    expect(screen.getByText('Projected cash flow')).toBeInTheDocument()
+  })
+
+  it('keeps the rest of the dashboard when the forecast is unavailable', async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValue({ ...baseSummary, forecast: null })
+    render(DashboardPage)
+
+    expect(await screen.findByRole('heading', { name: 'Right now' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Over time' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Next 12 months' })).toBeNull()
   })
 
   it('shows this month’s position, coloured by sign', async () => {

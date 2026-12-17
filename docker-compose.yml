@@ -22,6 +22,9 @@ services:
       APP_URL: http://localhost:3333
       SESSION_DRIVER: cookie
       DB_FILENAME: /app/data/bookkeeper.sqlite3
+      # Annual inflation applied to variable spending in the Dashboard
+      # forecast. Known amounts are used as entered. Defaults to 3%.
+      FORECAST_ANNUAL_INFLATION_RATE: ${FORECAST_ANNUAL_INFLATION_RATE:-0.03}
       # Match the host user/group that should own the bind-mounted data
       # directory above. The container starts as root just long enough to
       # apply these, then drops to this uid/gid to run migrations and the
