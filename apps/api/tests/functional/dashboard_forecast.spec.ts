@@ -309,6 +309,10 @@ test.group('Dashboard / forecast', (group) => {
       amount: 450,
     })
 
+    // No bills at all - its average is null and its bill list is empty, so
+    // it contributes nothing but must not break the forecast.
+    await Utility.create({ name: 'Gas', frequency: 'monthly' })
+
     const water = await Utility.create({ name: 'Water', frequency: 'quarterly' })
     await UtilityBill.create({
       utilityId: water.id,
@@ -616,6 +620,10 @@ test.group('Dashboard / forecast', (group) => {
 
   test('returns a zero forecast when there is no data', async ({ client, assert }) => {
     const adam = await loginAsAdam()
+    // A recurring expense with neither a budget nor history has no baseline
+    // to project, so it should be skipped rather than defaulting to zero
+    // rows that look like real (if empty) commitments.
+    await Expense.create({ name: 'Empty recurring', isRecurring: true })
 
     const response = await client.get('/api/dashboard/summary').loginAs(adam)
     const body = response.body()

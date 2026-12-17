@@ -468,17 +468,22 @@ export class ForecastService {
       if (!isProjected) continue
 
       const average = this.rollingAverage.computeTrend(history).average
-      const hasBaseline = expense.isRecurring
-        ? expense.budgetAmount !== null || average !== null
-        : historyMonths.size >= 3
-      if (!hasBaseline) continue
 
-      const usesBudget = expense.isRecurring && expense.budgetAmount !== null
-      const baseline = usesBudget
-        ? (expense.budgetAmount ?? 0)
-        : expense.isRecurring
-          ? (average ?? 0)
-          : historyTotal / FORECAST_HISTORY_MONTHS
+      let baseline: number
+      let usesBudget = false
+      if (expense.isRecurring) {
+        if (expense.budgetAmount !== null) {
+          baseline = expense.budgetAmount
+          usesBudget = true
+        } else if (average !== null) {
+          baseline = average
+        } else {
+          continue
+        }
+      } else {
+        if (historyMonths.size < 3) continue
+        baseline = historyTotal / FORECAST_HISTORY_MONTHS
+      }
 
       for (const [index, month] of months.entries()) {
         if (futureByMonth.has(index)) continue
