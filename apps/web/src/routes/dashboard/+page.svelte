@@ -12,6 +12,7 @@
   import NetPositionTrendChart from '$lib/components/NetPositionTrendChart.svelte'
   import PieChart from '$lib/components/PieChart.svelte'
   import CategoryBreakdownList from '$lib/components/CategoryBreakdownList.svelte'
+  import ForecastSection from '$lib/components/ForecastSection.svelte'
   import Card from '$lib/components/Card.svelte'
   import ErrorMessage from '$lib/components/ErrorMessage.svelte'
   import PageHeader from '$lib/components/app/PageHeader.svelte'
@@ -326,6 +327,7 @@
 {:else if data}
   <div class="mt-6 flex flex-col gap-8">
     {@render rightNow(data)}
+    <ForecastSection forecast={data.forecast} />
     {@render overTime()}
   </div>
 {/if}

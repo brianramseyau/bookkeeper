@@ -4,7 +4,8 @@ A self-hosted household finance tracker for two people, replacing a
 years-old Excel workbook. Tracks utility bills (with rolling-average
 trends), recurring/annual bills, personal subscriptions, category-level
 monthly spend, savings/investment contributions tracked separately as
-"Wealth", and a "standard month" income vs. expense projection.
+"Wealth", a "standard month" income vs. expense projection, and a forward
+12-month cash forecast on the Dashboard.
 
 Built for a single Docker container on a home server (unRAID) - no cloud
 dependency, one SQLite file holds everything.
@@ -129,6 +130,31 @@ run with `NODE_ENV=production`, and refuses to run against a database
 that already has any users/categories/utilities/bills/subscriptions/income
 sources in it, so it can never overwrite real data - point `DB_FILENAME`
 at a fresh file first, as above.
+
+### Dashboard forecast
+
+The Dashboard's "Next 12 months" section projects income and outgoings for
+the 12 months starting after the current one, then adds them up into a
+running positive/negative position.
+
+- Known amounts are used as entered: recurring bills in their actual due
+  months, subscriptions, recurring expense budgets, future-dated expense
+  actuals, and each active income source's expected amount and pay cadence.
+- Variable spending is forecast from the previous 12 complete months.
+  Non-recurring expenses are only projected when they show up in at least
+  three of those months, so a one-off doesn't become a permanent monthly
+  cost. Utilities use their rolling bill average and only appear in the
+  months their billing cycle falls due.
+- Only those historical baselines are inflated. Set
+  `FORECAST_ANNUAL_INFLATION_RATE` (default `0.03`, i.e. 3%) in the
+  environment; it's already wired through `docker-compose.yml`.
+- If a carryover is set for the first forecast month it becomes the
+  opening balance; otherwise the projected position is cumulative net,
+  and the UI says so.
+
+The forecast is deliberately anchored to the real current month rather
+than the Dashboard's month picker, since a forecast only makes sense ahead
+of today.
 
 ### Running tests
 

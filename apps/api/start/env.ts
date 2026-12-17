@@ -36,6 +36,11 @@ export default await Env.create(new URL('../', import.meta.url), {
   // this var.
   SEED_WORKBOOK_PATH: Env.schema.string.optional(),
 
+  // Annual inflation applied to variable, historically-averaged spending in
+  // the Dashboard forecast. Known amounts (bills, subscriptions, budgets,
+  // future one-offs, income) are never inflated. Defaults to 0.03 when unset.
+  FORECAST_ANNUAL_INFLATION_RATE: Env.schema.number.optional(),
+
   // Authentik reverse-proxy auto-login (opt-in, off by default). When
   // enabled, a request carrying a valid AUTHENTIK_SHARED_SECRET is
   // auto-logged-in as the local user matching the X-authentik-email

@@ -11,6 +11,12 @@ import ExpenseMonthlyActual from '#models/expense_monthly_actual'
 import ExpensePayment from '#models/expense_payment'
 import IncomeEntry from '#models/income_entry'
 import { StandardMonthService } from '#services/standard_month_service'
+import {
+  ForecastService,
+  resolveInflationRate,
+  type ForecastResult,
+} from '#services/forecast_service'
+import env from '#start/env'
 import { expandUtilityBillsToMonthlyShares } from '#services/utility_billing_period'
 import { loadMarginalRates, netIncomeForEntries } from '#services/income_netting'
 import { isOutgoingVisibleForMonth } from '#services/outgoing_visibility'
@@ -39,15 +45,23 @@ export default class DashboardController {
     const month = request.input('month') ? Number(request.input('month')) : today.month
     const viewed = DateTime.local(year, month, 1)
 
-    const [monthResult, upcomingBills, monthlyExpenses, monthlyWealth, categoryBreakdown, income] =
-      await Promise.all([
-        new StandardMonthService().compute(year, month),
-        this.upcomingBills(),
-        this.monthlyExpenses(viewed),
-        this.monthlyWealth(viewed),
-        this.categoryBreakdown(viewed),
-        this.income(viewed),
-      ])
+    const [
+      monthResult,
+      upcomingBills,
+      monthlyExpenses,
+      monthlyWealth,
+      categoryBreakdown,
+      income,
+      forecast,
+    ] = await Promise.all([
+      new StandardMonthService().compute(year, month),
+      this.upcomingBills(),
+      this.monthlyExpenses(viewed),
+      this.monthlyWealth(viewed),
+      this.categoryBreakdown(viewed),
+      this.income(viewed),
+      this.forecast(),
+    ])
 
     return response.json({
       currentMonth: {
@@ -65,6 +79,20 @@ export default class DashboardController {
       totalIncome: income.totalIncome,
       monthlyIncome: income.monthlyIncome,
       totalWealth: round(monthlyWealth.reduce((sum, m) => sum + m.total, 0)),
+      forecast,
+    })
+  }
+
+  /**
+   * Forward-looking 12-month projection. Deliberately anchored to the real
+   * today rather than the viewed month: a forecast only means something
+   * ahead of now, and the Dashboard can be browsing any month in its
+   * picker. Starting with next month keeps the current, partly-elapsed
+   * month out of the projection (the "Right now" zone already covers it).
+   */
+  private async forecast(): Promise<ForecastResult> {
+    return new ForecastService().compute({
+      inflationRate: resolveInflationRate(env.get('FORECAST_ANNUAL_INFLATION_RATE')),
     })
   }
 

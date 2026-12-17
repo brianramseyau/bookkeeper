@@ -420,12 +420,17 @@ test.group('UtilityBills / trend', () => {
   }) => {
     const adam = await loginAsAdam()
     const utility = await Utility.create({ name: 'Electricity', dueOffsetDays: 15 })
+    // Relative to today, not a fixed 2026 date: nextUtilityDueDate looks one
+    // cycle ahead from now, so a hardcoded January bill stops being the
+    // anchor once the calendar moves on. The 1st + 15 days is the 16th,
+    // whether this month's or next month's fallback date is the one found.
+    const receivedOn = DateTime.local().startOf('month')
     await UtilityBill.create({
       utilityId: utility.id,
-      year: 2026,
-      month: 1,
+      year: receivedOn.year,
+      month: receivedOn.month,
       amount: 400,
-      receivedOn: DateTime.utc(2026, 1, 1),
+      receivedOn,
     })
 
     const response = await client.get(`/api/utilities/${utility.id}/trend`).loginAs(adam)

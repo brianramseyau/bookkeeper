@@ -21,6 +21,36 @@ export interface DashboardCategoryBreakdown {
   total: number
 }
 
+export interface ForecastMonth {
+  year: number
+  month: number
+  income: number
+  expenses: number
+  wealth: number
+  /** `income - expenses - wealth` for this month. */
+  net: number
+  /** Carryover at the start plus every month's net so far. */
+  position: number
+}
+
+export interface DashboardForecast {
+  start: { year: number; month: number }
+  end: { year: number; month: number }
+  /** Annual rate applied to variable spending, e.g. 0.03 for 3%. */
+  inflationRate: number
+  openingBalance: number
+  /** False when no carryover is set for the first forecast month. */
+  openingBalanceSet: boolean
+  months: ForecastMonth[]
+  totals: {
+    income: number
+    expenses: number
+    wealth: number
+    net: number
+  }
+  closingPosition: number
+}
+
 export interface DashboardSummary {
   currentMonth: {
     year: number
@@ -41,6 +71,8 @@ export interface DashboardSummary {
   monthlyIncome: DashboardMonthlyExpense[]
   /** 12-month total of savings + investment contributions. */
   totalWealth: number
+  /** Forward projection for the 12 months starting after the current one. */
+  forecast: DashboardForecast
 }
 
 export function getDashboardSummary(year: number, month: number) {
