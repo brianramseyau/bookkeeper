@@ -151,6 +151,8 @@ running positive/negative position.
 - If a carryover is set for the first forecast month it becomes the
   opening balance; otherwise the projected position is cumulative net,
   and the UI says so.
+- A forecast-only failure doesn't take down the rest of the Dashboard: the
+  API returns `forecast: null` and the section is omitted.
 
 The forecast is deliberately anchored to the real current month rather
 than the Dashboard's month picker, since a forecast only makes sense ahead

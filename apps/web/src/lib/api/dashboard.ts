@@ -71,8 +71,12 @@ export interface DashboardSummary {
   monthlyIncome: DashboardMonthlyExpense[]
   /** 12-month total of savings + investment contributions. */
   totalWealth: number
-  /** Forward projection for the 12 months starting after the current one. */
-  forecast: DashboardForecast
+  /**
+   * Forward projection for the 12 months starting after the current one.
+   * Null when it couldn't be computed - the rest of the Dashboard still
+   * works, and the section is simply omitted.
+   */
+  forecast: DashboardForecast | null
 }
 
 export function getDashboardSummary(year: number, month: number) {

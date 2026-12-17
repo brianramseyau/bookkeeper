@@ -46,6 +46,16 @@ describe('ForecastChart', () => {
     expect(document.querySelector('svg')).toBeNull()
   })
 
+  it('renders a break-even forecast instead of the empty state', () => {
+    render(ForecastChart, {
+      data: [{ year: 2027, month: 1, income: 500, expenses: 500, wealth: 0, net: 0, position: 0 }],
+      surplusColor: '#0A6B50',
+      deficitColor: '#9C3320',
+    })
+    expect(screen.queryByText('Not enough data yet')).toBeNull()
+    expect(document.querySelector('svg')).not.toBeNull()
+  })
+
   it('renders surplus and deficit bars plus a position marker per month', () => {
     render(ForecastChart, {
       data,

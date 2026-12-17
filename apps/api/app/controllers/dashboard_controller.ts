@@ -17,6 +17,7 @@ import {
   type ForecastResult,
 } from '#services/forecast_service'
 import env from '#start/env'
+import logger from '@adonisjs/core/services/logger'
 import { expandUtilityBillsToMonthlyShares } from '#services/utility_billing_period'
 import { loadMarginalRates, netIncomeForEntries } from '#services/income_netting'
 import { isOutgoingVisibleForMonth } from '#services/outgoing_visibility'
@@ -60,7 +61,12 @@ export default class DashboardController {
       this.monthlyWealth(viewed),
       this.categoryBreakdown(viewed),
       this.income(viewed),
-      this.forecast(),
+      this.forecast().catch((error) => {
+        // The forecast is additive: a forecast-only failure must not take
+        // down the rest of the Dashboard's current/history figures.
+        logger.error({ err: error }, 'Dashboard forecast failed')
+        return null
+      }),
     ])
 
     return response.json({
@@ -79,7 +85,7 @@ export default class DashboardController {
       totalIncome: income.totalIncome,
       monthlyIncome: income.monthlyIncome,
       totalWealth: round(monthlyWealth.reduce((sum, m) => sum + m.total, 0)),
-      forecast,
+      forecast: forecast ?? null,
     })
   }
 
@@ -90,7 +96,7 @@ export default class DashboardController {
    * picker. Starting with next month keeps the current, partly-elapsed
    * month out of the projection (the "Right now" zone already covers it).
    */
-  private async forecast(): Promise<ForecastResult> {
+  private async forecast(): Promise<ForecastResult | null> {
     return new ForecastService().compute({
       inflationRate: resolveInflationRate(env.get('FORECAST_ANNUAL_INFLATION_RATE')),
     })

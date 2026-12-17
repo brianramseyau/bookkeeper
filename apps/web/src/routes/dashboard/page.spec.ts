@@ -145,6 +145,15 @@ describe('dashboard page', () => {
     expect(screen.getByText('Projected cash flow')).toBeInTheDocument()
   })
 
+  it('keeps the rest of the dashboard when the forecast is unavailable', async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValue({ ...baseSummary, forecast: null })
+    render(DashboardPage)
+
+    expect(await screen.findByRole('heading', { name: 'Right now' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Over time' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Next 12 months' })).toBeNull()
+  })
+
   it('shows this month’s position, coloured by sign', async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue(baseSummary)
     render(DashboardPage)

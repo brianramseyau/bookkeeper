@@ -6,6 +6,7 @@
   import { monthState } from '$lib/stores/month.svelte'
   import { getDashboardSummary, type DashboardSummary } from '$lib/api/dashboard'
   import { formatCurrency, formatDaysUntilDue, monthName, round2 } from '$lib/format'
+  import { signOf, toneForSign } from '$lib/sign'
   import { ApiError } from '$lib/api'
   import StatCard from '$lib/components/app/StatCard.svelte'
   import MonthNavHeader from '$lib/components/MonthNavHeader.svelte'
@@ -73,14 +74,6 @@
   // below - `> 0`/`< 0`, not `>= 0`, so an exact on-plan/break-even month
   // gets its own neutral tone/wording instead of silently reading as a
   // "+" gain or a surplus/ahead-of-plan claim it didn't actually make.
-  type Sign = 'positive' | 'negative' | 'zero'
-  function signOf(value: number): Sign {
-    return value > 0 ? 'positive' : value < 0 ? 'negative' : 'zero'
-  }
-  function toneForSign(sign: Sign): 'positive' | 'negative' | 'default' {
-    return sign === 'zero' ? 'default' : sign
-  }
-
   // "vs projected": how far this month's actual net has drifted from the
   // standard-month projection - ahead of plan is good news, behind is worth
   // a glance. Tone is sign-based (`positive`/`negative`), the same
@@ -327,7 +320,9 @@
 {:else if data}
   <div class="mt-6 flex flex-col gap-8">
     {@render rightNow(data)}
-    <ForecastSection forecast={data.forecast} />
+    {#if data.forecast}
+      <ForecastSection forecast={data.forecast} />
+    {/if}
     {@render overTime()}
   </div>
 {/if}

@@ -52,7 +52,11 @@
   const MAX_BAR_WIDTH = 24
   const RADIUS = 4
 
-  const hasData = $derived(data.some((d) => d.net !== 0 || d.position !== 0))
+  const hasData = $derived(
+    data.some(
+      (d) => d.income !== 0 || d.expenses !== 0 || d.wealth !== 0 || d.net !== 0 || d.position !== 0
+    )
+  )
 
   // Both the monthly bars and the running-position line can sit either side
   // of zero, so the y-domain is driven off both series at once.
@@ -232,7 +236,7 @@
         {@const left = (hovered.centerX / width) * 100}
         <div
           class="border-border bg-popover pointer-events-none absolute top-0 -translate-x-1/2 rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-sm"
-          style="left: {left}%"
+          style="left: clamp(80px, {left}%, calc(100% - 80px))"
         >
           <p class="text-ink font-semibold">
             {monthShortName(hovered.entry.month)}

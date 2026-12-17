@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DashboardForecast } from '$lib/api/dashboard'
   import { formatCurrency, monthYearLabel, round2 } from '$lib/format'
+  import { signOf, signedCurrency, toneForSign } from '$lib/sign'
   import { themeState } from '$lib/stores/theme.svelte'
   import Card from '$lib/components/Card.svelte'
   import StatCard from '$lib/components/app/StatCard.svelte'
@@ -18,14 +19,6 @@
   const SURPLUS_COLOR = $derived(themeState.current === 'dark' ? '#3FC79D' : '#0A6B50')
   const DEFICIT_COLOR = $derived(themeState.current === 'dark' ? '#F2735A' : '#9C3320')
 
-  type Sign = 'positive' | 'negative' | 'zero'
-  function signOf(value: number): Sign {
-    return value > 0 ? 'positive' : value < 0 ? 'negative' : 'zero'
-  }
-  function toneForSign(sign: Sign): 'positive' | 'negative' | 'default' {
-    return sign === 'zero' ? 'default' : sign
-  }
-
   const outgoings = $derived(round2(forecast.totals.expenses + forecast.totals.wealth))
   const netSign = $derived(signOf(forecast.totals.net))
   const positionSign = $derived(signOf(forecast.closingPosition))
@@ -34,10 +27,6 @@
 
   const startLabel = $derived(monthYearLabel(forecast.start.year, forecast.start.month))
   const endLabel = $derived(monthYearLabel(forecast.end.year, forecast.end.month))
-
-  function signedCurrency(value: number): string {
-    return `${value > 0 ? '+' : ''}${formatCurrency(value)}`
-  }
 </script>
 
 <section aria-labelledby="forecast-heading">

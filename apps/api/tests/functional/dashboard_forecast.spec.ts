@@ -7,10 +7,16 @@ import IncomeEntry from '#models/income_entry'
 import IncomeSource from '#models/income_source'
 import MonthCarryover from '#models/month_carryover'
 import RecurringBill from '#models/recurring_bill'
+import RecurringBillPayment from '#models/recurring_bill_payment'
+import SubscriptionPayment from '#models/subscription_payment'
 import Utility from '#models/utility'
 import UtilityBill from '#models/utility_bill'
 import UserSubscription from '#models/user_subscription'
-import { DEFAULT_ANNUAL_INFLATION_RATE, inflationFactor } from '#services/forecast_service'
+import {
+  DEFAULT_ANNUAL_INFLATION_RATE,
+  ForecastService,
+  inflationFactor,
+} from '#services/forecast_service'
 
 async function loginAsAdam() {
   return User.findByOrFail('fullName', 'Adam')
@@ -399,6 +405,213 @@ test.group('Dashboard / forecast', (group) => {
     assert.equal(body.forecast.months[0].position, -575)
     assert.equal(body.forecast.totals.income, 0)
     assert.equal(body.forecast.totals.expenses, 0)
+  })
+
+  test('uses a logged future payment amount for a recurring bill and subscription', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const start = startOfForecast()
+
+    const bill = await RecurringBill.create({
+      name: 'Rent',
+      amount: 100,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    await RecurringBillPayment.create({
+      recurringBillId: bill.id,
+      year: start.year,
+      month: start.month,
+      amount: 120,
+      paid: false,
+    })
+    const subscription = await UserSubscription.create({
+      userId: adam.id,
+      name: 'Streaming',
+      amount: 20,
+      isRecurring: true,
+      dayOfMonth: 5,
+    })
+    await SubscriptionPayment.create({
+      userSubscriptionId: subscription.id,
+      year: start.year,
+      month: start.month,
+      amount: 25,
+      paid: false,
+    })
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+    const body = response.body()
+
+    assert.equal(body.forecast.months[0].expenses, 145)
+    assert.equal(body.forecast.months[1].expenses, 120)
+  })
+
+  test('projects a recurring expense from its rolling history when no budget is set', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+
+    const groceries = await Expense.create({ name: 'Groceries', isRecurring: true })
+    for (let i = 0; i < 6; i++) {
+      await ExpenseMonthlyActual.create({
+        expenseId: groceries.id,
+        occurredOn: historyMonth(2 + i),
+        amount: 300,
+      })
+    }
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+    const body = response.body()
+
+    assert.equal(
+      body.forecast.months[0].expenses,
+      round(300 * inflationFactor(DEFAULT_ANNUAL_INFLATION_RATE, 0))
+    )
+  })
+
+  test('counts a future entry for an inactive source and a future actual for a paused expense', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const start = startOfForecast()
+
+    const oldSource = await IncomeSource.create({
+      userId: adam.id,
+      name: 'Old job',
+      expectedAmount: 1000,
+      frequency: 'monthly',
+      payDayOfMonth: 15,
+      isActive: false,
+    })
+    await IncomeEntry.create({
+      incomeSourceId: oldSource.id,
+      year: start.year,
+      month: start.month,
+      amount: 500,
+    })
+
+    const paused = await Expense.create({ name: 'Old Gym', isRecurring: true, budgetAmount: 60 })
+    paused.isPaused = true
+    await paused.save()
+    await ExpenseMonthlyActual.create({
+      expenseId: paused.id,
+      occurredOn: start,
+      amount: 200,
+    })
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+    const body = response.body()
+
+    // The inactive source has no projection, but the already-logged future
+    // entry is still known income. The paused expense doesn't project its
+    // budget, but its explicit future actual is a known cost.
+    assert.equal(body.forecast.months[0].income, 500)
+    assert.equal(body.forecast.months[0].expenses, 200)
+  })
+
+  test('keeps known future payments for paused, archived and off-cycle items', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const start = startOfForecast()
+    const nextMonth = start.plus({ months: 1 })
+
+    const paused = await RecurringBill.create({
+      name: 'Paused Internet',
+      amount: 100,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    paused.isPaused = true
+    await paused.save()
+    await RecurringBillPayment.create({
+      recurringBillId: paused.id,
+      year: start.year,
+      month: start.month,
+      amount: 500,
+      paid: false,
+    })
+
+    // Quarterly cycle anchored to next month, so the first forecast month
+    // isn't its due month - the logged payment is the only reason it counts.
+    const quarterly = await RecurringBill.create({
+      name: 'Council Rates',
+      amount: 100,
+      frequency: 'quarterly',
+      dueDay: 1,
+      dueMonth: nextMonth.month,
+      dueYear: nextMonth.year,
+    })
+    await RecurringBillPayment.create({
+      recurringBillId: quarterly.id,
+      year: start.year,
+      month: start.month,
+      amount: 80,
+      paid: false,
+    })
+
+    const archivedSub = await UserSubscription.create({
+      userId: adam.id,
+      name: 'Archived Streaming',
+      amount: 20,
+      isRecurring: true,
+      dayOfMonth: 5,
+    })
+    archivedSub.isArchived = true
+    await archivedSub.save()
+    await SubscriptionPayment.create({
+      userSubscriptionId: archivedSub.id,
+      year: start.year,
+      month: start.month,
+      amount: 30,
+      paid: false,
+    })
+
+    const removed = await RecurringBill.create({
+      name: 'Removed Bill',
+      amount: 999,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    removed.isActive = false
+    await removed.save()
+    await RecurringBillPayment.create({
+      recurringBillId: removed.id,
+      year: start.year,
+      month: start.month,
+      amount: 999,
+      paid: false,
+    })
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+    const body = response.body()
+
+    assert.equal(body.forecast.months[0].expenses, 610)
+    assert.equal(body.forecast.months[1].expenses, 100)
+  })
+
+  test('returns the rest of the summary when the forecast fails', async ({ client, assert }) => {
+    const adam = await loginAsAdam()
+    const original = ForecastService.prototype.compute
+    ForecastService.prototype.compute = async () => {
+      throw new Error('forecast unavailable')
+    }
+    try {
+      const response = await client.get('/api/dashboard/summary').loginAs(adam)
+
+      response.assertStatus(200)
+      assert.isNull(response.body().forecast)
+      assert.isDefined(response.body().currentMonth)
+      assert.isDefined(response.body().upcomingBills)
+    } finally {
+      ForecastService.prototype.compute = original
+    }
   })
 
   test('returns a zero forecast when there is no data', async ({ client, assert }) => {

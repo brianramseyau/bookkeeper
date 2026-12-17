@@ -355,20 +355,27 @@ export class ForecastService {
     }
 
     for (const bill of bills) {
-      if (!bill.isActive || bill.isPaused || bill.isArchived) continue
+      // Removed bills stay out entirely. A paused or archived bill is no
+      // longer projected, but a payment row for a month is proof it was
+      // actually charged then - including one whose cycle has since moved
+      // away from that month - so keep those known amounts.
+      if (!bill.isActive) continue
       for (const month of months) {
-        if (
-          !isRecurringBillDueMonth(
-            bill.frequency,
-            bill.dueMonth,
-            bill.dueYear,
-            month.year,
-            month.month
-          )
-        ) {
-          continue
-        }
         const payment = paymentByPeriod.get(`${bill.id}-${month.year}-${month.month}`)
+        if (payment === undefined) {
+          if (bill.isPaused || bill.isArchived) continue
+          if (
+            !isRecurringBillDueMonth(
+              bill.frequency,
+              bill.dueMonth,
+              bill.dueYear,
+              month.year,
+              month.month
+            )
+          ) {
+            continue
+          }
+        }
         month.expenses += payment?.amount ?? bill.amount
       }
     }
@@ -388,9 +395,13 @@ export class ForecastService {
     }
 
     for (const subscription of subscriptions) {
-      if (!subscription.isActive || subscription.isPaused || subscription.isArchived) continue
+      // Same lifecycle rule as recurring bills above: removed items stay
+      // out, but a payment row keeps a paused or archived one in the month
+      // money actually left the account.
+      if (!subscription.isActive) continue
       for (const month of months) {
         const payment = paymentByPeriod.get(`${subscription.id}-${month.year}-${month.month}`)
+        if (payment === undefined && (subscription.isPaused || subscription.isArchived)) continue
         month.expenses += payment?.amount ?? subscription.amount
       }
     }
