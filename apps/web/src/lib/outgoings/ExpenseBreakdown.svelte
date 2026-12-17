@@ -34,9 +34,12 @@
     expense: Expense
     /** Called after a budget-item change, since it can change the expense's derived budget. */
     onChanged: () => Promise<void>
+    /** Wealth items reuse the same tables with contribution wording. */
+    variant?: 'expense' | 'wealth'
   }
 
-  let { expenseId, expense, onChanged }: Props = $props()
+  let { expenseId, expense, onChanged, variant = 'expense' }: Props = $props()
+  const isWealth = $derived(variant === 'wealth')
 
   let actuals = $state<ExpenseMonthlyActual[]>([])
   let budgetItems = $state<ExpenseBudgetItem[]>([])
@@ -212,19 +215,30 @@
 <div class="mt-8">
   <div class="mb-3 flex items-end justify-between gap-3">
     <div>
-      <h2 class="text-foreground text-lg font-semibold">Budget breakdown</h2>
+      <h2 class="text-foreground text-lg font-semibold">
+        {isWealth ? 'Contribution plan' : 'Budget breakdown'}
+      </h2>
       <p class="text-muted-foreground mt-1 text-sm">
-        What makes up the budget target above, itemized - e.g. insurance, food, grooming for a "Dog"
-        expense.
+        {#if isWealth}
+          What makes up the monthly contribution target above, itemized.
+        {:else}
+          What makes up the budget target above, itemized - e.g. insurance, food, grooming for a
+          "Dog" expense.
+        {/if}
       </p>
     </div>
-    <Button size="sm" onclick={openAddItem}>Add budget item</Button>
+    <Button size="sm" onclick={openAddItem}>
+      {isWealth ? 'Add plan item' : 'Add budget item'}
+    </Button>
   </div>
 
   {#if budgetItems.length === 0 && expense.budgetAmount !== null}
     <p class="border-due-tint bg-due-tint text-due mb-3 rounded-lg border px-3 py-2 text-sm">
-      This expense has a manually-set budget of {formatCurrency(expense.budgetAmount)}. Adding an
-      item below will replace it with the sum of your itemized items going forward.
+      This {isWealth ? 'item' : 'expense'} has a manually-set {isWealth
+        ? 'monthly contribution'
+        : 'budget'}
+      of {formatCurrency(expense.budgetAmount)}. Adding an item below will replace it with the sum
+      of your itemized items going forward.
     </p>
   {/if}
 
@@ -294,10 +308,18 @@
 <div class="mt-8">
   <div class="mb-3 flex items-end justify-between gap-3">
     <div>
-      <h2 class="text-foreground text-lg font-semibold">Monthly actuals</h2>
-      <p class="text-muted-foreground mt-1 text-sm">What this expense actually cost, by month.</p>
+      <h2 class="text-foreground text-lg font-semibold">
+        {isWealth ? 'Contribution history' : 'Monthly actuals'}
+      </h2>
+      <p class="text-muted-foreground mt-1 text-sm">
+        {isWealth
+          ? 'What was actually contributed, by month.'
+          : 'What this expense actually cost, by month.'}
+      </p>
     </div>
-    <Button size="sm" onclick={openAddActual}>Add monthly entry</Button>
+    <Button size="sm" onclick={openAddActual}>
+      {isWealth ? 'Add contribution' : 'Add monthly entry'}
+    </Button>
   </div>
 
   <Card class="sm:overflow-x-auto" pivotTable>

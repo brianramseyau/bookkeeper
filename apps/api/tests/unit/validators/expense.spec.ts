@@ -69,6 +69,19 @@ test.group('createExpenseValidator', () => {
       createExpenseValidator.validate({ name: 'Groceries', categoryId: -1 })
     )
   })
+
+  test('accepts each known bucket', async ({ assert }) => {
+    for (const bucket of ['expense', 'savings', 'investment'] as const) {
+      const payload = await createExpenseValidator.validate({ name: 'Wealth', bucket })
+      assert.equal(payload.bucket, bucket)
+    }
+  })
+
+  test('rejects an unknown bucket', async ({ assert }) => {
+    await assert.rejects(() =>
+      createExpenseValidator.validate({ name: 'Wealth', bucket: 'holiday' })
+    )
+  })
 })
 
 test.group('updateExpenseValidator', () => {
@@ -89,5 +102,14 @@ test.group('updateExpenseValidator', () => {
 
   test('rejects an empty-string name when provided', async ({ assert }) => {
     await assert.rejects(() => updateExpenseValidator.validate({ name: '' }))
+  })
+
+  test('accepts a bucket update', async ({ assert }) => {
+    const payload = await updateExpenseValidator.validate({ bucket: 'investment' })
+    assert.equal(payload.bucket, 'investment')
+  })
+
+  test('rejects an unknown bucket update', async ({ assert }) => {
+    await assert.rejects(() => updateExpenseValidator.validate({ bucket: 'holiday' }))
   })
 })

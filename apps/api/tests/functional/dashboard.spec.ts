@@ -651,4 +651,222 @@ test.group('Dashboard / summary', () => {
     assert.equal(body.monthlyIncome[0].year, body.monthlyExpenses[0].year)
     assert.equal(body.monthlyIncome[0].month, body.monthlyExpenses[0].month)
   })
+
+  test('excludes wealth from spending metrics but exposes contributions separately', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const today = DateTime.local()
+    const groceriesCategory = await Category.findByOrFail('name', 'Groceries')
+
+    const groceries = await Expense.create({
+      name: 'Groceries',
+      categoryId: groceriesCategory.id,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: groceries.id,
+      occurredOn: DateTime.local(today.year, today.month, 1),
+      amount: 300,
+    })
+
+    // Savings deliberately carries excludeFromBudget: wealth must still show
+    // in its own figures, because the flag is about the spending view.
+    const savings = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+      excludeFromBudget: true,
+      categoryId: groceriesCategory.id,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: savings.id,
+      occurredOn: DateTime.local(today.year, today.month, 1),
+      amount: 500,
+    })
+
+    const investments = await Expense.create({
+      name: 'Investments',
+      bucket: 'investment',
+      budgetAmount: 250,
+      isRecurring: true,
+      categoryId: groceriesCategory.id,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: investments.id,
+      occurredOn: DateTime.local(today.year, today.month, 1),
+      amount: 250,
+    })
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+
+    const body = response.body()
+    const currentExpense = body.monthlyExpenses.find(
+      (m: { year: number; month: number }) => m.year === today.year && m.month === today.month
+    )
+    assert.equal(currentExpense.total, 300)
+    assert.lengthOf(body.monthlyExpenses, 12)
+
+    const currentWealth = body.monthlyWealth.find(
+      (m: { year: number; month: number }) => m.year === today.year && m.month === today.month
+    )
+    assert.equal(currentWealth.total, 750)
+    assert.lengthOf(body.monthlyWealth, 12)
+    assert.equal(body.totalWealth, 750)
+
+    // Spend by category stays spending-only.
+    const groceriesEntry = body.categoryBreakdown.find(
+      (c: { name: string }) => c.name === 'Groceries'
+    )
+    assert.equal(groceriesEntry.total, 300)
+
+    assert.equal(body.currentMonth.wealthProjected, 750)
+    assert.equal(body.currentMonth.wealthActual, 750)
+  })
+
+  test('excludes paused/archived expenses, bills and subscriptions with no payment record from categoryBreakdown', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const today = DateTime.local()
+    const householdCategory = await Category.findByOrFail('name', 'Household')
+
+    const archivedExpense = await Expense.create({
+      name: 'Old Gym',
+      categoryId: householdCategory.id,
+    })
+    archivedExpense.isArchived = true
+    await archivedExpense.save()
+    await ExpenseMonthlyActual.create({
+      expenseId: archivedExpense.id,
+      occurredOn: DateTime.local(today.year, today.month, 1),
+      amount: 30,
+    })
+
+    const pausedBill = await RecurringBill.create({
+      name: 'Paused Bill',
+      categoryId: householdCategory.id,
+      amount: 40,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    pausedBill.isPaused = true
+    await pausedBill.save()
+
+    const pausedSub = await UserSubscription.create({
+      userId: adam.id,
+      name: 'Paused Sub',
+      categoryId: householdCategory.id,
+      amount: 9.99,
+    })
+    pausedSub.isPaused = true
+    await pausedSub.save()
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+
+    const entry = response
+      .body()
+      .categoryBreakdown.find((c: { name: string }) => c.name === 'Household')
+    assert.isUndefined(entry)
+  })
+
+  test('keeps removed bills and subscriptions hidden from categoryBreakdown even with a payment record', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const today = DateTime.local()
+    const householdCategory = await Category.findByOrFail('name', 'Household')
+
+    const removedBill = await RecurringBill.create({
+      name: 'Removed Bill',
+      categoryId: householdCategory.id,
+      amount: 40,
+      frequency: 'monthly',
+      dueDay: today.day,
+    })
+    removedBill.isActive = false
+    await removedBill.save()
+    await RecurringBillPayment.create({
+      recurringBillId: removedBill.id,
+      year: today.year,
+      month: today.month,
+      amount: 40,
+      paid: true,
+    })
+
+    const removedSub = await UserSubscription.create({
+      userId: adam.id,
+      name: 'Removed Sub',
+      categoryId: householdCategory.id,
+      amount: 9.99,
+    })
+    removedSub.isActive = false
+    await removedSub.save()
+    await SubscriptionPayment.create({
+      userSubscriptionId: removedSub.id,
+      year: today.year,
+      month: today.month,
+      amount: 9.99,
+      paid: true,
+    })
+
+    const removedExpense = await Expense.create({
+      name: 'Removed Expense',
+      categoryId: householdCategory.id,
+    })
+    removedExpense.isActive = false
+    await removedExpense.save()
+    await ExpenseMonthlyActual.create({
+      expenseId: removedExpense.id,
+      occurredOn: DateTime.local(today.year, today.month, 1),
+      amount: 25,
+    })
+    await ExpensePayment.create({
+      expenseId: removedExpense.id,
+      year: today.year,
+      month: today.month,
+      paid: true,
+    })
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+
+    const entry = response
+      .body()
+      .categoryBreakdown.find((c: { name: string }) => c.name === 'Household')
+    assert.isUndefined(entry)
+  })
+
+  test('groups multiple actuals for one wealth expense before rounding', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const today = DateTime.local()
+    const savings = await Expense.create({
+      name: 'Savings',
+      bucket: 'savings',
+      budgetAmount: 500,
+      isRecurring: true,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: savings.id,
+      occurredOn: DateTime.local(today.year, today.month, 1),
+      amount: 100,
+    })
+    await ExpenseMonthlyActual.create({
+      expenseId: savings.id,
+      occurredOn: DateTime.local(today.year, today.month, 20),
+      amount: 50,
+    })
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+    const body = response.body()
+    const currentWealth = body.monthlyWealth.find(
+      (m: { year: number; month: number }) => m.year === today.year && m.month === today.month
+    )
+    assert.equal(currentWealth.total, 150)
+  })
 })

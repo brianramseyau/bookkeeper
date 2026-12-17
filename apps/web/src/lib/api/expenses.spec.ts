@@ -24,6 +24,16 @@ describe('expenses api', () => {
     expect(api.get).toHaveBeenCalledWith('/expenses?includeHidden=true')
   })
 
+  it('filters by one bucket', () => {
+    listExpenses({ bucket: 'expense' })
+    expect(api.get).toHaveBeenCalledWith('/expenses?bucket=expense')
+  })
+
+  it('filters by several buckets', () => {
+    listExpenses({ includeHidden: true, bucket: ['savings', 'investment'] })
+    expect(api.get).toHaveBeenCalledWith('/expenses?includeHidden=true&bucket=savings%2Cinvestment')
+  })
+
   it('creates an expense', () => {
     createExpense({ name: 'Groceries' })
     expect(api.post).toHaveBeenCalledWith('/expenses', { name: 'Groceries' })

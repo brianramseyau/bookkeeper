@@ -8,6 +8,9 @@
     month: number
     income: number
     expense: number
+    /** Savings/investment contributions - not an expense, but still cash
+        that left the account, so the net line subtracts it. */
+    wealth?: number
   }
 
   interface Props {
@@ -26,7 +29,7 @@
     incomeColor,
     expenseColor,
     onSelectMonth,
-    ariaLabel = 'Income, expenses and net position by month',
+    ariaLabel = 'Income, expenses, wealth and net position by month',
   }: Props = $props()
 
   // Polymer neutrals shared by every chart in this set (DESIGN.md → Colour):
@@ -63,9 +66,11 @@
   // month is zero (a fresh install, or no income/spend logged yet) - without
   // this check `groups` would never be empty and the placeholder below
   // could never show.
-  const hasData = $derived(data.some((d) => d.income !== 0 || d.expense !== 0))
+  const hasData = $derived(
+    data.some((d) => d.income !== 0 || d.expense !== 0 || (d.wealth ?? 0) !== 0)
+  )
 
-  const nets = $derived(data.map((d) => d.income - d.expense))
+  const nets = $derived(data.map((d) => d.income - d.expense - (d.wealth ?? 0)))
 
   // The bars only ever grow up from zero (income/expense are never
   // negative), but the net line can dip below it in a deficit month - the
@@ -97,7 +102,7 @@
       const groupX = slotX + (slotWidth - pairWidth) / 2
       const incomeY = yFor(entry.income)
       const expenseY = yFor(entry.expense)
-      const net = entry.income - entry.expense
+      const net = entry.income - entry.expense - (entry.wealth ?? 0)
       return {
         entry,
         net,
@@ -294,6 +299,13 @@
             <span class="size-2 rounded-sm" style="background: {expenseColor}"></span>
             <span class="text-ink">{formatCurrency(hovered.entry.expense)}</span>
           </p>
+          {#if (hovered.entry.wealth ?? 0) !== 0}
+            <p class="flex items-center gap-1.5">
+              <span class="size-2 rounded-sm" style="background: {AXIS_TEXT_COLOR}"></span>
+              <span class="text-muted-ink">Wealth</span>
+              <span class="text-ink">{formatCurrency(hovered.entry.wealth ?? 0)}</span>
+            </p>
+          {/if}
           <p class="flex items-center gap-1.5">
             <span class="h-0.5 w-2 rounded-full" style="background: {NET_LINE_COLOR}"></span>
             <span class="text-ink">{formatCurrency(hovered.net)}</span>
@@ -315,37 +327,63 @@
 </button>
 
 {#if showTable}
-  <div class="overflow-x-auto">
-    <table class="mt-2 w-full border-collapse text-sm">
-      <thead>
+  <!-- The horizontal scroll container must be focusable so keyboard users
+       can reach it (axe's scrollable-region-focusable). -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div
+    class="overflow-x-auto"
+    tabindex="0"
+    role="region"
+    aria-label="Income, expenses, wealth and net position table"
+  >
+    <table class="mt-2 block w-full border-collapse text-sm sm:table">
+      <thead class="hidden sm:table-header-group">
         <tr class="border-border border-b">
           <th class="text-muted-ink px-2 py-1 text-left font-semibold">Month</th>
           <th class="text-muted-ink px-2 py-1 text-right font-semibold">Income</th>
           <th class="text-muted-ink px-2 py-1 text-right font-semibold">Expenses</th>
+          <th class="text-muted-ink px-2 py-1 text-right font-semibold">Wealth</th>
           <th class="text-muted-ink px-2 py-1 text-right font-semibold">Net</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody class="block sm:table-row-group">
         {#each data as entry (entry.year + '-' + entry.month)}
           <tr
             class={[
-              'border-rule border-b last:border-0',
+              'border-rule bg-card mb-2 block rounded-lg border p-3 last:mb-0 sm:mb-0 sm:table-row sm:rounded-none sm:border-0 sm:border-b sm:bg-transparent sm:p-0 sm:last:border-0',
               onSelectMonth && 'hover:bg-accent cursor-pointer',
             ]}
             onclick={() => onSelectMonth?.(entry.year, entry.month)}
           >
-            <td class="text-ink px-2 py-1">
+            <td
+              class="text-ink flex items-center justify-between gap-3 pb-1 font-semibold sm:table-cell sm:px-2 sm:py-1 sm:text-left sm:font-normal"
+            >
               {monthShortName(entry.month)}
               {entry.year}
             </td>
-            <td class="text-ink px-2 py-1 text-right">
+            <td
+              class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
+            >
+              <span class="text-muted-ink text-xs sm:hidden">Income</span>
               {formatCurrency(entry.income)}
             </td>
-            <td class="text-ink px-2 py-1 text-right">
+            <td
+              class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
+            >
+              <span class="text-muted-ink text-xs sm:hidden">Expenses</span>
               {formatCurrency(entry.expense)}
             </td>
-            <td class="text-ink px-2 py-1 text-right">
-              {formatCurrency(entry.income - entry.expense)}
+            <td
+              class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
+            >
+              <span class="text-muted-ink text-xs sm:hidden">Wealth</span>
+              {formatCurrency(entry.wealth ?? 0)}
+            </td>
+            <td
+              class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
+            >
+              <span class="text-muted-ink text-xs sm:hidden">Net</span>
+              {formatCurrency(entry.income - entry.expense - (entry.wealth ?? 0))}
             </td>
           </tr>
         {/each}

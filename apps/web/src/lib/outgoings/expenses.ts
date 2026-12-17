@@ -42,6 +42,12 @@ function toExpenseInput(values: OutgoingFormValues, item?: ExpenseRow): ExpenseI
     isRecurring: Boolean(values.isRecurring),
     excludeFromBudget: Boolean(values.excludeFromBudget),
   }
+  // Only a create needs the bucket - an update must preserve whatever the
+  // row already stores. A migrated Savings item can still be opened through
+  // its old `/expenses/:id` bookmark, and a name-only save there must not
+  // silently turn it into spending.
+  if (!item) input.bucket = 'expense'
+
   // A budget with itemized lines owns its amount - the API derives it from
   // the items (see ExpensesController's budget-item sync), and the edit form
   // drops the field entirely for those, so don't send it.
@@ -114,7 +120,10 @@ export const expensesAdapter: OutgoingAdapter<ExpenseRow> = {
       : EXPENSE_FIELDS,
 
   async list(opts) {
-    const expenses = await listExpenses({ includeHidden: opts?.includeHidden })
+    const expenses = await listExpenses({
+      includeHidden: opts?.includeHidden,
+      bucket: 'expense',
+    })
     const trends = await Promise.all(
       expenses.map((expense) => getExpenseTrend(expense.id).catch(() => null))
     )

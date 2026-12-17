@@ -6,6 +6,7 @@ import ExpenseTransformer from '#transformers/expense_transformer'
 import ExpensePaymentTransformer from '#transformers/expense_payment_transformer'
 import { createExpenseValidator, updateExpenseValidator } from '#validators/expense'
 import { upsertExpensePaymentValidator } from '#validators/expense_payment'
+import { EXPENSE_BUCKETS, type ExpenseBucket } from '#services/expense_bucket'
 
 export default class ExpensesController {
   async index({ request, serialize }: HttpContext) {
@@ -13,6 +14,20 @@ export default class ExpensesController {
     if (!request.input('includeHidden')) {
       query.where('isActive', true).andWhere('isPaused', false).andWhere('isArchived', false)
     }
+
+    // Optional `bucket=expense` / `bucket=savings,investment` filter. No
+    // filter keeps every row (the pre-bucket behaviour), so callers opt in
+    // to the split explicitly.
+    const requestedBuckets = String(request.input('bucket') ?? '')
+      .split(',')
+      .map((bucket) => bucket.trim())
+      .filter((bucket): bucket is ExpenseBucket =>
+        (EXPENSE_BUCKETS as readonly string[]).includes(bucket)
+      )
+    if (requestedBuckets.length > 0) {
+      query.whereIn('bucket', requestedBuckets)
+    }
+
     const expenses = await query
 
     const items = await ExpenseBudgetItem.query().whereIn(

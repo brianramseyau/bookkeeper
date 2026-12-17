@@ -1,11 +1,11 @@
 <script lang="ts">
   import { page } from '$app/state'
   import {
-    mdiHomeOutline,
     mdiCalendarMonthOutline,
     mdiCashPlus,
     mdiCashMinus,
     mdiDotsHorizontal,
+    mdiPiggyBankOutline,
   } from '@mdi/js'
   import OutgoingsMenu from './OutgoingsMenu.svelte'
   import AccountMenu from './AccountMenu.svelte'
@@ -20,17 +20,19 @@
 
   let { user, onLogout }: Props = $props()
 
-  // "Home", not "Dashboard" - the fuller name stays on the desktop nav link
-  // (see +layout.svelte), this is the short form a five-column, ~78px-wide
-  // tab needs to render on one line at 390px.
+  // Monthly is the default screen and sits far left. Dashboard lives in the
+  // More/account menu now, so the five tabs are Monthly, Income, Outgoings,
+  // Wealth, More. Wealth is rendered between the Outgoings and More menus
+  // below rather than in TABS so the order matches the desktop nav.
   const TABS = [
-    { href: '/', label: 'Home', path: mdiHomeOutline },
-    { href: '/monthly', label: 'Monthly', path: mdiCalendarMonthOutline },
+    { href: '/', label: 'Monthly', path: mdiCalendarMonthOutline },
     { href: '/income', label: 'Income', path: mdiCashPlus },
   ]
 
   const TAB_CLASS =
     'flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium transition-colors'
+
+  const wealthActive = $derived(isRouteActive(page.url.pathname, '/wealth'))
 </script>
 
 <!-- Replaces the old hamburger panel entirely below `lg` - see DESIGN.md's
@@ -79,6 +81,16 @@
         </button>
       {/snippet}
     </OutgoingsMenu>
+    <a
+      href="/wealth"
+      aria-current={wealthActive ? 'page' : undefined}
+      class={cn(TAB_CLASS, wealthActive ? 'text-violet' : 'text-muted-ink')}
+    >
+      <svg viewBox="0 0 24 24" class="size-5" fill="currentColor" aria-hidden="true">
+        <path d={mdiPiggyBankOutline} />
+      </svg>
+      Wealth
+    </a>
     <AccountMenu {user} {onLogout} mobile>
       {#snippet trigger({ props }, active)}
         <button

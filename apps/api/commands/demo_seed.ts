@@ -238,6 +238,14 @@ export default class DemoSeed extends BaseCommand {
         { name: 'Fees & Charges', color: '#64748b' },
         { client: trx }
       )
+      const savingsCategory = await Category.create(
+        { name: 'Savings', color: '#0ea5e9' },
+        { client: trx }
+      )
+      const investmentsCategory = await Category.create(
+        { name: 'Investments', color: '#8b5cf6' },
+        { client: trx }
+      )
 
       // Expenses - the actual budget/trend/actuals-tracking entities, each
       // bound to the category it most naturally belongs to.
@@ -263,6 +271,29 @@ export default class DemoSeed extends BaseCommand {
       )
       const dog = await Expense.create(
         { name: 'Dog', categoryId: petsCategory.id },
+        { client: trx }
+      )
+
+      // Wealth - savings and investment contributions. Tracked like expenses
+      // but excluded from spending totals; see PLAN_03.
+      const savings = await Expense.create(
+        {
+          name: 'Savings',
+          bucket: 'savings',
+          budgetAmount: 500,
+          isRecurring: true,
+          categoryId: savingsCategory.id,
+        },
+        { client: trx }
+      )
+      const investments = await Expense.create(
+        {
+          name: 'Investments',
+          bucket: 'investment',
+          budgetAmount: 250,
+          isRecurring: true,
+          categoryId: investmentsCategory.id,
+        },
         { client: trx }
       )
 
@@ -515,7 +546,7 @@ export default class DemoSeed extends BaseCommand {
       // across the whole window regardless of whether it has actuals -
       // budget-item-driven expenses (Household, Dog) and the flat-amount
       // one (Fees) can be reconciled without ever logging an actual.
-      const expenses = [groceries, household, fees, transport, clothing, dog]
+      const expenses = [groceries, household, fees, transport, clothing, dog, savings, investments]
       for (const [index, { year, month, isCurrent }] of months.entries()) {
         const groceriesAmount = round2(640 + winterFactor(month) * 25 + index * 2.4)
         const transportAmount = round2(165 + (index % 5) * 12 - winterFactor(month) * 10)
@@ -547,6 +578,26 @@ export default class DemoSeed extends BaseCommand {
             { client: trx }
           )
         }
+
+        // Wealth contributions - a steady monthly amount, with a larger
+        // one-off in the current month so the demo shows a bonus-style month
+        // rather than only flat contributions.
+        await ExpenseMonthlyActual.create(
+          {
+            expenseId: savings.id,
+            occurredOn: DateTime.utc(year, month, 20),
+            amount: round2(500 + (isCurrent ? 3500 : 0)),
+          },
+          { client: trx }
+        )
+        await ExpenseMonthlyActual.create(
+          {
+            expenseId: investments.id,
+            occurredOn: DateTime.utc(year, month, 20),
+            amount: round2(250 + (isCurrent ? 900 : 0)),
+          },
+          { client: trx }
+        )
 
         for (const expense of expenses) {
           await ExpensePayment.create(

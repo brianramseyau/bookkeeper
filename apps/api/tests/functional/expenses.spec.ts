@@ -56,6 +56,40 @@ test.group('Expenses / index', () => {
     assert.include(hiddenNames, 'Paused Exp')
     assert.include(hiddenNames, 'Archived Exp')
   })
+
+  test('filters by bucket, and leaves the list unfiltered when no valid bucket is given', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    await Expense.create({ name: 'Groceries', bucket: 'expense' })
+    await Expense.create({ name: 'Savings', bucket: 'savings' })
+    await Expense.create({ name: 'Shares', bucket: 'investment' })
+
+    const all = await client.get('/api/expenses').loginAs(adam)
+    assert.deepEqual(
+      all.body().data.map((e: { name: string }) => e.name),
+      ['Groceries', 'Savings', 'Shares']
+    )
+
+    const spending = await client.get('/api/expenses').qs({ bucket: 'expense' }).loginAs(adam)
+    assert.deepEqual(
+      spending.body().data.map((e: { name: string }) => e.name),
+      ['Groceries']
+    )
+
+    const wealth = await client
+      .get('/api/expenses')
+      .qs({ bucket: 'savings,investment' })
+      .loginAs(adam)
+    assert.deepEqual(
+      wealth.body().data.map((e: { name: string }) => e.name),
+      ['Savings', 'Shares']
+    )
+
+    const unknown = await client.get('/api/expenses').qs({ bucket: 'holiday' }).loginAs(adam)
+    assert.lengthOf(unknown.body().data, 3)
+  })
 })
 
 test.group('Expenses / store', () => {
@@ -70,6 +104,20 @@ test.group('Expenses / store', () => {
 
     response.assertStatus(201)
     assert.equal(response.body().data.name, 'Entertainment')
+    assert.equal(response.body().data.bucket, 'expense')
+  })
+
+  test('creates a wealth item in the requested bucket', async ({ client, assert }) => {
+    const adam = await loginAsAdam()
+
+    const response = await client
+      .post('/api/expenses')
+      .withCsrfToken()
+      .loginAs(adam)
+      .json({ name: 'Savings', bucket: 'savings' })
+
+    response.assertStatus(201)
+    assert.equal(response.body().data.bucket, 'savings')
   })
 
   test('auto-assigns the next sortOrder when none is given', async ({ client, assert }) => {
@@ -120,6 +168,20 @@ test.group('Expenses / update', () => {
 
     response.assertStatus(200)
     assert.equal(response.body().data.name, 'Groceries3')
+  })
+
+  test('moves an item into the investment bucket', async ({ client, assert }) => {
+    const adam = await loginAsAdam()
+    const expense = await Expense.create({ name: 'Shares' })
+
+    const response = await client
+      .patch(`/api/expenses/${expense.id}`)
+      .withCsrfToken()
+      .loginAs(adam)
+      .json({ bucket: 'investment' })
+
+    response.assertStatus(200)
+    assert.equal(response.body().data.bucket, 'investment')
   })
 
   test('returns 404 for a non-existent expense', async ({ client }) => {

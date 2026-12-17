@@ -538,6 +538,7 @@ describe('adapter API wiring', () => {
     const expense = {
       id: 3,
       name: 'x',
+      bucket: 'expense' as const,
       sortOrder: 0,
       budgetAmount: null,
       budgetItemCount: 0,

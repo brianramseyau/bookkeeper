@@ -6,6 +6,7 @@ import { buildUnifiedList } from './monthly-unified-list'
 function makeExpenseLine(overrides: Partial<StandardMonthLine> = {}): StandardMonthLine {
   return {
     key: 'recurring-bill-1',
+    bucket: 'expense',
     label: 'Internet',
     projected: 80,
     actual: null,

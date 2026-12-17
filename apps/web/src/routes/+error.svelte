@@ -20,5 +20,5 @@
       ? "The page you're looking for doesn't exist or has moved."
       : (page.error?.message ?? 'An unexpected error occurred.')}
   </p>
-  <Button href="/" class="mt-2">Back to Dashboard</Button>
+  <Button href="/" class="mt-2">Back to Monthly</Button>
 </div>

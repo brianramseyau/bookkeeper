@@ -15,9 +15,12 @@ import { isUtilityBillingMonth, utilityDueDateFor } from '#services/utility_bill
 import { isRecurringBillDueMonth } from '#services/recurring_bill_due_date'
 import { isOutgoingVisibleForMonth } from '#services/outgoing_visibility'
 import { computeIncomeLines, type IncomeLine } from '#services/income_lines'
+import type { ExpenseBucket } from '#services/expense_bucket'
 
 export interface StandardMonthLine {
   key: string
+  /** Spending / savings / investment - see `$lib/api/standard-month`. */
+  bucket: ExpenseBucket
   label: string
   /** null = not projected forward at all (a non-recurring expense only ever shows its actual). */
   projected: number | null
@@ -75,6 +78,16 @@ export interface StandardMonthResult {
     projectedTotal: number
     actualTotal: number
   }
+  /**
+   * Savings and investment contributions, presented together as "Wealth".
+   * Not spending/outgoing, but still deducted from net cash because the
+   * money has left the joint account.
+   */
+  wealth: {
+    lines: StandardMonthLine[]
+    projectedTotal: number
+    actualTotal: number
+  }
   projectedNet: number
   actualNet: number
 }
@@ -93,7 +106,7 @@ export class StandardMonthService {
   private rollingAverage = new RollingAverageService()
 
   async compute(year: number, month: number): Promise<StandardMonthResult> {
-    const [carryover, income, expenseLines] = await Promise.all([
+    const [carryover, income, { expenseLines, wealthLines }] = await Promise.all([
       this.computeCarryover(year, month),
       computeIncomeLines(year, month),
       this.computeExpenseLines(year, month),
@@ -105,6 +118,10 @@ export class StandardMonthService {
     const expensesActualTotal = round(
       expenseLines.reduce((sum, line) => sum + (line.actual ?? 0), 0)
     )
+    const wealthProjectedTotal = round(
+      wealthLines.reduce((sum, line) => sum + (line.projected ?? 0), 0)
+    )
+    const wealthActualTotal = round(wealthLines.reduce((sum, line) => sum + (line.actual ?? 0), 0))
 
     return {
       year,
@@ -116,8 +133,18 @@ export class StandardMonthService {
         projectedTotal: expensesProjectedTotal,
         actualTotal: expensesActualTotal,
       },
-      projectedNet: round(carryover + income.projectedTotal - expensesProjectedTotal),
-      actualNet: round(carryover + income.actualTotal - expensesActualTotal),
+      wealth: {
+        lines: wealthLines,
+        projectedTotal: wealthProjectedTotal,
+        actualTotal: wealthActualTotal,
+      },
+      // Wealth contributions are not spending, but they are still money that
+      // left the joint account, so they reduce the cash position alongside
+      // expenses.
+      projectedNet: round(
+        carryover + income.projectedTotal - expensesProjectedTotal - wealthProjectedTotal
+      ),
+      actualNet: round(carryover + income.actualTotal - expensesActualTotal - wealthActualTotal),
     }
   }
 
@@ -131,8 +158,12 @@ export class StandardMonthService {
    * subscriptions and expenses, applying the paid-history rule for items
    * that have since been paused or archived.
    */
-  private async computeExpenseLines(year: number, month: number): Promise<StandardMonthLine[]> {
+  private async computeExpenseLines(
+    year: number,
+    month: number
+  ): Promise<{ expenseLines: StandardMonthLine[]; wealthLines: StandardMonthLine[] }> {
     const lines: StandardMonthLine[] = []
+    const wealthLines: StandardMonthLine[] = []
 
     // Recurring bills and subscriptions only get a payment row once someone
     // actually ticks the checkbox - absence of one for a month that's
@@ -176,6 +207,7 @@ export class StandardMonthService {
 
       lines.push({
         key: `utility-${utility.id}`,
+        bucket: 'expense',
         label: utility.name,
         projected: billTrend.average ?? 0,
         actual: monthBill ? round(monthBill.amount) : null,
@@ -233,6 +265,7 @@ export class StandardMonthService {
 
       lines.push({
         key: `recurring-bill-${bill.id}`,
+        bucket: 'expense',
         label: isNonMonthly ? `${bill.name} (Bill)` : bill.name,
         projected: bill.amount,
         actual: payment?.amount ?? bill.amount,
@@ -277,6 +310,7 @@ export class StandardMonthService {
         if (payment === undefined && !isOutgoingVisibleForMonth(sub, false)) continue
         lines.push({
           key: `subscription-${sub.id}`,
+          bucket: 'expense',
           label: `${sub.name} (${user.fullName ?? user.email})`,
           projected: sub.amount,
           actual: payment?.amount ?? sub.amount,
@@ -293,9 +327,7 @@ export class StandardMonthService {
       }
     }
 
-    const expenses = await Expense.query()
-      .where('excludeFromBudget', false)
-      .orderBy('sortOrder', 'asc')
+    const expenses = await Expense.query().orderBy('sortOrder', 'asc')
     const expenseIds = expenses.map((expense) => expense.id)
     const expensePayments = expenseIds.length
       ? await ExpensePayment.query()
@@ -307,18 +339,45 @@ export class StandardMonthService {
       expensePayments.map((payment) => [payment.expenseId, payment.paid])
     )
     for (const expense of expenses) {
-      // Removed expenses stay hidden even if they have a payment record.
-      if (!expense.isActive) continue
+      const isWealth = expense.bucket !== 'expense'
 
-      // Same history rule as bills and subscriptions above - a paused or
-      // archived expense still counts in a month it was actually paid, and
-      // an existing payment record keeps its line editable after unticking.
-      if (!expensePaidById.has(expense.id) && !isOutgoingVisibleForMonth(expense, false)) continue
+      // A spending expense can opt out of Monthly via `excludeFromBudget`
+      // (e.g. Credit Card, whose spend shows under other rows). Wealth is
+      // never spending, so it always belongs in its own section.
+      if (!isWealth && expense.excludeFromBudget) continue
 
       const actuals = await ExpenseMonthlyActual.query().where('expenseId', expense.id)
       const thisMonthActuals = actuals.filter(
         (actual) => actual.occurredOn.year === year && actual.occurredOn.month === month
       )
+      const hasPayment = expensePaidById.has(expense.id)
+      const hasActualThisMonth = thisMonthActuals.length > 0
+
+      // Removed spending stays hidden even with a payment record. Wealth is
+      // different: a logged contribution is money that actually left the
+      // account, so it keeps its line (and net-cash effect) after archiving.
+      if (!expense.isActive) {
+        if (!isWealth) continue
+        if (!hasPayment && !hasActualThisMonth) continue
+      }
+
+      // Same history rule as bills and subscriptions above - a paused or
+      // archived expense still counts in a month it was actually paid, or
+      // (for Wealth) a month it has a logged contribution, and an existing
+      // payment record keeps its line editable after unticking.
+      if (
+        !hasPayment &&
+        !isOutgoingVisibleForMonth(expense, false) &&
+        (!isWealth || !hasActualThisMonth)
+      ) {
+        continue
+      }
+
+      const targetLines = isWealth ? wealthLines : lines
+      // A past month kept only because money actually moved (a logged
+      // contribution/payment) is history, not an ongoing plan - don't project
+      // a paused/archived/removed wealth item forward into this month's totals.
+      const isRetainedHistory = !expense.isActive || !isOutgoingVisibleForMonth(expense, false)
 
       // A non-recurring expense (e.g. a one-off like Flights) only ever
       // gets a line in the month it actually happened - there's nothing to
@@ -327,8 +386,9 @@ export class StandardMonthService {
       if (!expense.isRecurring) {
         if (thisMonthActuals.length === 0) continue
 
-        lines.push({
+        targetLines.push({
           key: `expense-${expense.id}`,
+          bucket: expense.bucket as ExpenseBucket,
           label: expense.name,
           projected: null,
           actual: round(thisMonthActuals.reduce((sum, actual) => sum + actual.amount, 0)),
@@ -357,15 +417,19 @@ export class StandardMonthService {
         }))
       )
 
-      lines.push({
+      // The `?? 0` fallback can only fire when budgetAmount is null AND
+      // trend.average is null, but the guard above (actuals.length === 0
+      // && budgetAmount === null -> continue) already excludes exactly that
+      // case, so one of the two is always set by this point.
+      /* c8 ignore next */
+      let projected: number | null = expense.budgetAmount ?? trend.average ?? 0
+      if (isWealth && isRetainedHistory) projected = null
+
+      targetLines.push({
         key: `expense-${expense.id}`,
+        bucket: expense.bucket as ExpenseBucket,
         label: expense.name,
-        // The `?? 0` fallback can only fire when budgetAmount is null AND
-        // trend.average is null, but the guard above (actuals.length === 0
-        // && budgetAmount === null -> continue) already excludes exactly
-        // that case, so one of the two is always set by this point.
-        /* c8 ignore next */
-        projected: expense.budgetAmount ?? trend.average ?? 0,
+        projected,
         actual:
           thisMonthActuals.length > 0
             ? round(thisMonthActuals.reduce((sum, actual) => sum + actual.amount, 0))
@@ -386,6 +450,6 @@ export class StandardMonthService {
       })
     }
 
-    return lines
+    return { expenseLines: lines, wealthLines }
   }
 }

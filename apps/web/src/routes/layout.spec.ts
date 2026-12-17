@@ -124,7 +124,7 @@ describe('+layout.svelte', () => {
 
   it('seeds the shared month from explicit URL params on a month route', async () => {
     vi.mocked(api.get).mockResolvedValue(brian)
-    setPageUrl('http://localhost/monthly?year=2025&month=11')
+    setPageUrl('http://localhost/?year=2025&month=11')
 
     render(Layout, { children: childrenSnippet })
 
@@ -152,20 +152,18 @@ describe('+layout.svelte', () => {
     vi.mocked(api.get).mockResolvedValue(brian)
     monthState.year = 2024
     monthState.month = 6
-    setPageUrl('http://localhost/monthly')
+    setPageUrl('http://localhost/')
 
     render(Layout, { children: childrenSnippet })
 
-    await waitFor(() =>
-      expect(replaceState).toHaveBeenLastCalledWith('/monthly?year=2024&month=6', {})
-    )
+    await waitFor(() => expect(replaceState).toHaveBeenLastCalledWith('/?year=2024&month=6', {}))
   })
 
   it('keeps the session month when navigating to a bare month route', async () => {
     vi.mocked(api.get).mockResolvedValue(brian)
     monthState.year = 2024
     monthState.month = 6
-    setPageUrl('http://localhost/')
+    setPageUrl('http://localhost/dashboard')
 
     const first = render(Layout, { children: childrenSnippet })
     await screen.findByText('Bookkeeper')
@@ -173,23 +171,23 @@ describe('+layout.svelte', () => {
 
     // A plain nav link to Monthly carries no params; the session's month
     // should survive rather than resetting.
-    setPageUrl('http://localhost/monthly')
+    setPageUrl('http://localhost/')
     render(Layout, { children: childrenSnippet })
 
     await waitFor(() => expect(monthState.year).toBe(2024))
     expect(monthState.month).toBe(6)
-    expect(replaceState).toHaveBeenLastCalledWith('/monthly?year=2024&month=6', {})
+    expect(replaceState).toHaveBeenLastCalledWith('/?year=2024&month=6', {})
   })
 
   it('strips params when the shared month is the current month', async () => {
     vi.mocked(api.get).mockResolvedValue(brian)
     // beforeEach fixes "now" at March 2026 and the store at 2026-03.
-    setPageUrl('http://localhost/monthly?year=2026&month=3')
+    setPageUrl('http://localhost/?year=2026&month=3')
 
     render(Layout, { children: childrenSnippet })
     await screen.findByText('Bookkeeper')
 
-    await waitFor(() => expect(replaceState).toHaveBeenLastCalledWith('/monthly', {}))
+    await waitFor(() => expect(replaceState).toHaveBeenLastCalledWith('/', {}))
   })
 
   it('resets to the current month when back/forward lands on a bare URL', async () => {
@@ -197,7 +195,7 @@ describe('+layout.svelte', () => {
     monthState.year = 2024
     monthState.month = 6
     navState.type = 'popstate'
-    setPageUrl('http://localhost/monthly')
+    setPageUrl('http://localhost/')
 
     render(Layout, { children: childrenSnippet })
     await screen.findByText('Bookkeeper')
