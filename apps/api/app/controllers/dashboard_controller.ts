@@ -85,7 +85,7 @@ export default class DashboardController {
       totalIncome: income.totalIncome,
       monthlyIncome: income.monthlyIncome,
       totalWealth: round(monthlyWealth.reduce((sum, m) => sum + m.total, 0)),
-      forecast: forecast ?? null,
+      forecast,
     })
   }
 
@@ -96,7 +96,7 @@ export default class DashboardController {
    * picker. Starting with next month keeps the current, partly-elapsed
    * month out of the projection (the "Right now" zone already covers it).
    */
-  private async forecast(): Promise<ForecastResult | null> {
+  private async forecast(): Promise<ForecastResult> {
     return new ForecastService().compute({
       inflationRate: resolveInflationRate(env.get('FORECAST_ANNUAL_INFLATION_RATE')),
     })
