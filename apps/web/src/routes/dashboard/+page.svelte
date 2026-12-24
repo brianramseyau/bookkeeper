@@ -140,8 +140,29 @@
     data ? round2(data.monthlyExpenses.reduce((sum, m) => sum + m.total, 0)) : 0
   )
   const incomeTotal = $derived(round2(data?.totalIncome ?? 0))
-  const yearPosition = $derived(round2(incomeTotal - expenseTotal))
+  const yearPosition = $derived(round2(incomeTotal - expenseTotal - (data?.totalWealth ?? 0)))
   const yearSign = $derived(signOf(yearPosition))
+
+  // The comparison only makes sense when the API supplied the forecast
+  // breakdown and the matching (bills-inclusive) historical window. An old
+  // tab against a rolled-back API has neither, so the section shows just
+  // the projection rather than formatting missing values as NaN.
+  const forecastHistory = $derived.by(() => {
+    if (!data?.forecast || typeof data.forecast.totals?.bills !== 'number') return null
+    const start = data.monthlyExpenses[0]
+    const end = data.monthlyExpenses[data.monthlyExpenses.length - 1]
+    if (!start || !end) return null
+    return {
+      start: { year: start.year, month: start.month },
+      end: { year: end.year, month: end.month },
+      totals: {
+        income: incomeTotal,
+        expenses: expenseTotal,
+        wealth: data.totalWealth,
+        net: yearPosition,
+      },
+    }
+  })
   const incomeVsExpensePie = $derived.by(() => {
     const slices: { label: string; value: number; color: string }[] = []
     if (incomeTotal > 0) slices.push({ label: 'Income', value: incomeTotal, color: INCOME_COLOR })
@@ -283,10 +304,8 @@
       <Card class="p-4">
         <h3 class="text-foreground text-sm font-semibold">Income vs expenses (12 months)</h3>
         <p class="text-muted-foreground mt-0.5 text-xs">
-          Net income against logged expenses (excluding recurring bills and subscriptions) through {monthName(
-            monthState.month
-          )}
-          {monthState.year}
+          Net income against bills and logged spending through {monthName(monthState.month)}
+          {monthState.year}. The centre also subtracts wealth contributions.
         </p>
         <div class="mt-3">
           <PieChart
@@ -295,6 +314,12 @@
             center={positionCenter}
           />
         </div>
+        {#if data}
+          <p class="text-muted-foreground mt-2 text-xs">
+            Net subtracts {formatCurrency(data.totalWealth)} of wealth contributions, which aren't counted
+            as expenses.
+          </p>
+        {/if}
       </Card>
     </div>
   </section>
@@ -321,7 +346,7 @@
   <div class="mt-6 flex flex-col gap-8">
     {@render rightNow(data)}
     {#if data.forecast}
-      <ForecastSection forecast={data.forecast} />
+      <ForecastSection forecast={data.forecast} history={forecastHistory} />
     {/if}
     {@render overTime()}
   </div>

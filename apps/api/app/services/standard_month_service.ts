@@ -12,8 +12,11 @@ import ExpenseMonthlyActual from '#models/expense_monthly_actual'
 import ExpensePayment from '#models/expense_payment'
 import { RollingAverageService } from '#services/rolling_average_service'
 import { isUtilityBillingMonth, utilityDueDateFor } from '#services/utility_billing_period'
-import { isRecurringBillDueMonth } from '#services/recurring_bill_due_date'
 import { isOutgoingVisibleForMonth } from '#services/outgoing_visibility'
+import {
+  recurringBillAmountForMonth,
+  subscriptionAmountForMonth,
+} from '#services/recurring_outgoings'
 import { computeIncomeLines, type IncomeLine } from '#services/income_lines'
 import type { ExpenseBucket } from '#services/expense_bucket'
 
@@ -26,6 +29,13 @@ export interface StandardMonthLine {
   projected: number | null
   /** null = not tracked for this specific month (e.g. a future utility bill not entered yet). */
   actual: number | null
+  /**
+   * Amount stored on this month's payment/bill row, before the `actual`
+   * null-out for an unticked paused/archived row. The amount editor seeds
+   * from this so an unchanged save doesn't overwrite the recorded figure
+   * with the item's configured amount.
+   */
+  recordedAmount: number | null
   dueDay: number | null
   /** Full due date (utilities only) - offset from month-end rather than a fixed day-of-month. */
   dueDate: string | null
@@ -211,6 +221,7 @@ export class StandardMonthService {
         label: utility.name,
         projected: billTrend.average ?? 0,
         actual: monthBill ? round(monthBill.amount) : null,
+        recordedAmount: monthBill ? round(monthBill.amount) : null,
         dueDay: null,
         dueDate: dueDate?.toISO() ?? null,
         // No bill on record for this month yet means `dueDate` (if set) came
@@ -241,34 +252,27 @@ export class StandardMonthService {
     )
 
     for (const bill of recurringBills) {
-      // Removed bills stay hidden even if they have a payment record.
+      // Removed items stay hidden even with a payment record.
       if (!bill.isActive) continue
-
       const payment = recurringBillPaymentById.get(bill.id)
-      // A non-monthly bill (e.g. an annual Council Rates bill) is only ever
-      // actually due once per cycle - only the month it's actually due in
-      // gets a line at all, at its full amount, the same way a non-monthly
-      // utility only shows up in its billing month (see isUtilityBillingMonth
-      // above). A payment record still wins even if the cycle anchor later
-      // moved, since that money genuinely left the account in this month.
-      const due = isRecurringBillDueMonth(bill.frequency, bill.dueMonth, bill.dueYear, year, month)
-      // Any payment record keeps a non-due month visible so an unchecked
-      // paid line doesn't vanish and become impossible to tick again.
-      if (!due && payment === undefined) continue
-
-      // A paused or archived bill is no longer an ongoing obligation, but a
-      // month it was actually paid in is already-spent history - pausing or
-      // archiving it later must not erase that expense from the past. A
-      // payment record also stays visible if it has since been unticked.
-      if (payment === undefined && !isOutgoingVisibleForMonth(bill, false)) continue
+      // Shared rule: active bills appear in their due months (and any month
+      // with a payment row, even an unticked one so it stays editable).
+      // Paused/archived bills only count when the payment is ticked, but an
+      // existing unticked row still gets a line with no actual amount so the
+      // user can tick it again - removing it would make the row unreachable.
+      const amount = recurringBillAmountForMonth(bill, payment, year, month)
+      const isPausedOrArchived = bill.isPaused || bill.isArchived
+      if (amount === null && !(isPausedOrArchived && payment !== undefined)) continue
+      const actual = payment?.paid === false && isPausedOrArchived ? null : amount
       const isNonMonthly = bill.frequency !== 'monthly'
 
       lines.push({
         key: `recurring-bill-${bill.id}`,
         bucket: 'expense',
         label: isNonMonthly ? `${bill.name} (Bill)` : bill.name,
-        projected: bill.amount,
-        actual: payment?.amount ?? bill.amount,
+        projected: actual === null ? null : bill.amount,
+        actual,
+        recordedAmount: payment?.amount ?? null,
         dueDay: bill.dueDay,
         dueDate: null,
         dueDateEstimated: false,
@@ -301,19 +305,22 @@ export class StandardMonthService {
     for (const user of users) {
       const userSubscriptions = subscriptions.filter((sub) => sub.userId === user.id)
       for (const sub of userSubscriptions) {
-        // Removed subscriptions stay hidden even if they have a payment record.
+        // Removed items stay hidden even with a payment record.
         if (!sub.isActive) continue
-
         const payment = subscriptionPaymentById.get(sub.id)
-        // Same history rule as recurring bills above - an existing payment
-        // record also keeps the line editable after being unticked.
-        if (payment === undefined && !isOutgoingVisibleForMonth(sub, false)) continue
+        // Same shared rule as recurring bills above, including the editable
+        // unticked row for a paused/archived subscription.
+        const amount = subscriptionAmountForMonth(sub, payment)
+        const isPausedOrArchived = sub.isPaused || sub.isArchived
+        if (amount === null && !(isPausedOrArchived && payment !== undefined)) continue
+        const actual = payment?.paid === false && isPausedOrArchived ? null : amount
         lines.push({
           key: `subscription-${sub.id}`,
           bucket: 'expense',
           label: `${sub.name} (${user.fullName ?? user.email})`,
-          projected: sub.amount,
-          actual: payment?.amount ?? sub.amount,
+          projected: actual === null ? null : sub.amount,
+          actual,
+          recordedAmount: payment?.amount ?? null,
           dueDay: sub.dayOfMonth,
           dueDate: null,
           dueDateEstimated: false,
@@ -392,6 +399,7 @@ export class StandardMonthService {
           label: expense.name,
           projected: null,
           actual: round(thisMonthActuals.reduce((sum, actual) => sum + actual.amount, 0)),
+          recordedAmount: null,
           dueDay: null,
           dueDate: null,
           dueDateEstimated: false,
@@ -434,6 +442,7 @@ export class StandardMonthService {
           thisMonthActuals.length > 0
             ? round(thisMonthActuals.reduce((sum, actual) => sum + actual.amount, 0))
             : null,
+        recordedAmount: null,
         dueDay: null,
         dueDate: null,
         dueDateEstimated: false,

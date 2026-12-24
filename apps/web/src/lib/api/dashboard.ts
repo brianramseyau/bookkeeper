@@ -25,7 +25,12 @@ export interface ForecastMonth {
   year: number
   month: number
   income: number
+  /** All outgoings except wealth: bills + subscriptions + utilities + spending. */
   expenses: number
+  bills: number
+  subscriptions: number
+  utilities: number
+  spending: number
   wealth: number
   /** `income - expenses - wealth` for this month. */
   net: number
@@ -47,6 +52,10 @@ export interface DashboardForecast {
     expenses: number
     wealth: number
     net: number
+    bills: number
+    subscriptions: number
+    utilities: number
+    spending: number
   }
   closingPosition: number
 }

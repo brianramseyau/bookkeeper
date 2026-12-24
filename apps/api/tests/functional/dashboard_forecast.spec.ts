@@ -104,6 +104,10 @@ test.group('Dashboard / forecast', (group) => {
 
     assert.equal(body.forecast.totals.income, 48000)
     assert.equal(body.forecast.totals.expenses, 1440)
+    assert.equal(body.forecast.totals.bills, 1200)
+    assert.equal(body.forecast.totals.subscriptions, 240)
+    assert.equal(body.forecast.totals.utilities, 0)
+    assert.equal(body.forecast.totals.spending, 0)
     assert.equal(body.forecast.totals.wealth, 0)
     assert.equal(body.forecast.totals.net, 46560)
     // No carryover for the first forecast month, so the running position is
@@ -539,6 +543,23 @@ test.group('Dashboard / forecast', (group) => {
       year: start.year,
       month: start.month,
       amount: 500,
+      paid: true,
+    })
+    // An unticked row on a paused item is an editable placeholder, not proof
+    // of payment, so it must not count.
+    const pausedUnticked = await RecurringBill.create({
+      name: 'Paused Unticked',
+      amount: 700,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    pausedUnticked.isPaused = true
+    await pausedUnticked.save()
+    await RecurringBillPayment.create({
+      recurringBillId: pausedUnticked.id,
+      year: start.year,
+      month: start.month,
+      amount: 700,
       paid: false,
     })
 
@@ -574,7 +595,7 @@ test.group('Dashboard / forecast', (group) => {
       year: start.year,
       month: start.month,
       amount: 30,
-      paid: false,
+      paid: true,
     })
 
     const removed = await RecurringBill.create({
@@ -636,7 +657,16 @@ test.group('Dashboard / forecast', (group) => {
       assert.equal(month.net, 0)
       assert.equal(month.position, 0)
     }
-    assert.deepEqual(body.forecast.totals, { income: 0, expenses: 0, wealth: 0, net: 0 })
+    assert.deepEqual(body.forecast.totals, {
+      income: 0,
+      expenses: 0,
+      wealth: 0,
+      net: 0,
+      bills: 0,
+      subscriptions: 0,
+      utilities: 0,
+      spending: 0,
+    })
     assert.equal(body.forecast.closingPosition, 0)
     assert.isFalse(body.forecast.openingBalanceSet)
   })

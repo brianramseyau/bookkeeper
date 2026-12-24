@@ -71,7 +71,7 @@
       amount = NaN
       receivedOn = ''
     } else {
-      amount = line.actual ?? line.projected ?? NaN
+      amount = line.actual ?? line.recordedAmount ?? line.projected ?? NaN
       receivedOn = ''
     }
   })

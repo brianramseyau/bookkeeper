@@ -82,8 +82,10 @@ describe('ForecastChart', () => {
     await fireEvent.pointerMove(svg, { clientX: 10, clientY: 100 })
     expect(screen.getByText('Jan 2027')).toBeInTheDocument()
     expect(screen.getByText('$1,000.00')).toBeInTheDocument()
-    // Outgoings (400 + 100 wealth), net and position are all $500 in January.
-    expect(screen.getAllByText('$500.00')).toHaveLength(3)
+    // Bills and spending are $400, wealth $100; net and position are $500.
+    expect(screen.getByText('$400.00')).toBeInTheDocument()
+    expect(screen.getByText('$100.00')).toBeInTheDocument()
+    expect(screen.getAllByText('$500.00')).toHaveLength(2)
 
     await fireEvent.pointerLeave(svg)
     expect(screen.queryByText('Jan 2027')).toBeNull()
@@ -118,7 +120,8 @@ describe('ForecastChart', () => {
     expect(screen.getByText('Feb 2027')).toBeInTheDocument()
     expect(screen.getByText('Mar 2027')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Income' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Outgoings' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Bills and spending' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Wealth' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Net' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Position' })).toBeInTheDocument()
     // February is the deficit month: 1000 - 1300 = -300.

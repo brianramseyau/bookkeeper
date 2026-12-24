@@ -247,11 +247,15 @@
             <span class="text-ink font-figures">{formatCurrency(hovered.entry.income)}</span>
           </p>
           <p class="flex items-center justify-between gap-3">
-            <span class="text-muted-foreground">Outgoings</span>
-            <span class="text-ink font-figures"
-              >{formatCurrency(hovered.entry.expenses + hovered.entry.wealth)}</span
-            >
+            <span class="text-muted-foreground">Bills and spending</span>
+            <span class="text-ink font-figures">{formatCurrency(hovered.entry.expenses)}</span>
           </p>
+          {#if hovered.entry.wealth !== 0}
+            <p class="flex items-center justify-between gap-3">
+              <span class="text-muted-foreground">Wealth</span>
+              <span class="text-ink font-figures">{formatCurrency(hovered.entry.wealth)}</span>
+            </p>
+          {/if}
           <p class="flex items-center justify-between gap-3">
             <span class="text-muted-foreground">Net</span>
             <span class="text-ink font-figures">{formatCurrency(hovered.entry.net)}</span>
@@ -291,7 +295,8 @@
         <tr class="border-border border-b">
           <th class="text-muted-ink px-2 py-1 text-left font-semibold">Month</th>
           <th class="text-muted-ink px-2 py-1 text-right font-semibold">Income</th>
-          <th class="text-muted-ink px-2 py-1 text-right font-semibold">Outgoings</th>
+          <th class="text-muted-ink px-2 py-1 text-right font-semibold">Bills and spending</th>
+          <th class="text-muted-ink px-2 py-1 text-right font-semibold">Wealth</th>
           <th class="text-muted-ink px-2 py-1 text-right font-semibold">Net</th>
           <th class="text-muted-ink px-2 py-1 text-right font-semibold">Position</th>
         </tr>
@@ -311,25 +316,31 @@
               class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
             >
               <span class="text-muted-ink text-xs sm:hidden">Income</span>
-              {formatCurrency(entry.income)}
+              <span class="font-figures">{formatCurrency(entry.income)}</span>
             </td>
             <td
               class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
             >
-              <span class="text-muted-ink text-xs sm:hidden">Outgoings</span>
-              {formatCurrency(entry.expenses + entry.wealth)}
+              <span class="text-muted-ink text-xs sm:hidden">Bills and spending</span>
+              <span class="font-figures">{formatCurrency(entry.expenses)}</span>
+            </td>
+            <td
+              class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
+            >
+              <span class="text-muted-ink text-xs sm:hidden">Wealth</span>
+              <span class="font-figures">{formatCurrency(entry.wealth)}</span>
             </td>
             <td
               class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
             >
               <span class="text-muted-ink text-xs sm:hidden">Net</span>
-              {formatCurrency(entry.net)}
+              <span class="font-figures">{formatCurrency(entry.net)}</span>
             </td>
             <td
               class="text-ink flex items-center justify-between gap-3 py-0.5 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
             >
               <span class="text-muted-ink text-xs sm:hidden">Position</span>
-              {formatCurrency(entry.position)}
+              <span class="font-figures">{formatCurrency(entry.position)}</span>
             </td>
           </tr>
         {/each}

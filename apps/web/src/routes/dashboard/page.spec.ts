@@ -26,7 +26,16 @@ const baseForecast: DashboardSummary['forecast'] = {
   openingBalance: 0,
   openingBalanceSet: false,
   months: [],
-  totals: { income: 0, expenses: 0, wealth: 0, net: 0 },
+  totals: {
+    income: 0,
+    expenses: 0,
+    wealth: 0,
+    net: 0,
+    bills: 0,
+    subscriptions: 0,
+    utilities: 0,
+    spending: 0,
+  },
   closingPosition: 0,
 }
 
@@ -117,6 +126,22 @@ describe('dashboard page', () => {
   it('shows the next 12 months forecast', async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue({
       ...baseSummary,
+      totalIncome: 14000,
+      totalWealth: 1000,
+      monthlyExpenses: [
+        { year: 2025, month: 4, total: 7000 / 12 },
+        { year: 2025, month: 5, total: 7000 / 12 },
+        { year: 2025, month: 6, total: 7000 / 12 },
+        { year: 2025, month: 7, total: 7000 / 12 },
+        { year: 2025, month: 8, total: 7000 / 12 },
+        { year: 2025, month: 9, total: 7000 / 12 },
+        { year: 2025, month: 10, total: 7000 / 12 },
+        { year: 2025, month: 11, total: 7000 / 12 },
+        { year: 2025, month: 12, total: 7000 / 12 },
+        { year: 2026, month: 1, total: 7000 / 12 },
+        { year: 2026, month: 2, total: 7000 / 12 },
+        { year: 2026, month: 3, total: 7000 / 12 },
+      ],
       forecast: {
         start: { year: 2026, month: 4 },
         end: { year: 2027, month: 3 },
@@ -128,19 +153,36 @@ describe('dashboard page', () => {
           month: ((3 + index) % 12) + 1,
           income: 1000,
           expenses: 500,
+          bills: 200,
+          subscriptions: 50,
+          utilities: 50,
+          spending: 200,
           wealth: 0,
           net: 500,
           position: 500 * (index + 1),
         })),
-        totals: { income: 12000, expenses: 6000, wealth: 0, net: 6000 },
+        totals: {
+          income: 12000,
+          expenses: 6000,
+          wealth: 0,
+          net: 6000,
+          bills: 2400,
+          subscriptions: 600,
+          utilities: 600,
+          spending: 2400,
+        },
         closingPosition: 6000,
       },
     })
     render(DashboardPage)
 
     expect(await screen.findByRole('heading', { name: 'Next 12 months' })).toBeInTheDocument()
-    expect(screen.getByText('$12,000.00')).toBeInTheDocument()
+    // The forecast stat card and the comparison table both show projected income.
+    expect(screen.getAllByText('$12,000.00')).toHaveLength(2)
+    expect(screen.getByText(/Last 12 months \(Apr 2025 to Mar 2026\)/)).toBeInTheDocument()
     // Projected net and closing position are both +$6,000 with no carryover.
+    // Net and closing position cards; the comparison's net uses an
+    // unsigned currency figure.
     expect(screen.getAllByText('+$6,000.00')).toHaveLength(2)
     expect(screen.getByText('Projected cash flow')).toBeInTheDocument()
   })
@@ -152,6 +194,24 @@ describe('dashboard page', () => {
     expect(await screen.findByRole('heading', { name: 'Right now' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Over time' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Next 12 months' })).toBeNull()
+  })
+
+  it('omits the comparison for an older forecast payload without the breakdown', async () => {
+    const oldForecast = {
+      ...baseForecast,
+      totals: { income: 1000, expenses: 500, wealth: 0, net: 500 },
+    } as unknown as DashboardSummary['forecast']
+    vi.mocked(getDashboardSummary).mockResolvedValue({
+      ...baseSummary,
+      monthlyExpenses: [{ year: 2026, month: 3, total: 500 }],
+      forecast: oldForecast,
+    })
+    render(DashboardPage)
+
+    expect(await screen.findByRole('heading', { name: 'Next 12 months' })).toBeInTheDocument()
+    expect(screen.queryByText(/Last 12 months \(/)).toBeNull()
+    expect(screen.queryByText("What's in the projection")).toBeNull()
+    expect(screen.queryByText(/NaN/)).toBeNull()
   })
 
   it('shows this month’s position, coloured by sign', async () => {
@@ -261,8 +321,28 @@ describe('dashboard page', () => {
     render(DashboardPage)
 
     expect(await screen.findByText('Income vs expenses (12 months)')).toBeInTheDocument()
-    expect(screen.getByText('$3,500.00')).toBeInTheDocument()
+    // The donut centre and the forecast comparison's historical net.
+    expect(screen.getAllByText('$3,500.00')).toHaveLength(2)
     expect(screen.getByText('Surplus')).toBeInTheDocument()
+  })
+
+  it('subtracts wealth contributions from the 12-month donut net', async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValue({
+      ...baseSummary,
+      totalIncome: 5000,
+      monthlyExpenses: [{ year: 2026, month: 3, total: 1000 }],
+      totalWealth: 2000,
+    })
+    render(DashboardPage)
+
+    expect(await screen.findByText('Income vs expenses (12 months)')).toBeInTheDocument()
+    // 5000 - 1000 - 2000 wealth = 2000; the comparison also shows the
+    // historical wealth and net figures.
+    expect(screen.getAllByText('$2,000.00')).toHaveLength(3)
+    expect(screen.getByText('Surplus')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Net subtracts \$2,000\.00 of wealth contributions/)
+    ).toBeInTheDocument()
   })
 
   it('shows a neutral Even centre when the 12-month donut nets to zero', async () => {

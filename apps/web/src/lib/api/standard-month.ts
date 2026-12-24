@@ -9,6 +9,11 @@ export interface StandardMonthLine {
   /** null when this line isn't projected forward at all (a non-recurring expense only ever shows its actual). */
   projected: number | null
   actual: number | null
+  /**
+   * Amount stored on this month's payment/bill row, for the amount editor.
+   * Optional because an older API payload won't have it.
+   */
+  recordedAmount?: number | null
   dueDay: number | null
   dueDate: string | null
   /**

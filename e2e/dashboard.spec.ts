@@ -21,4 +21,9 @@ test('shows the dashboard with the two-zone snapshot and upcoming bills', async 
   // demo:seed logs Groceries/Transport actuals every month, so the category
   // breakdown should never fall back to its empty state either.
   await expect(page.getByText('No spend recorded yet')).not.toBeVisible()
+
+  // The forward projection and its like-for-like history comparison.
+  await expect(page.getByRole('heading', { name: 'Next 12 months', exact: true })).toBeVisible()
+  await expect(page.getByText(/Last 12 months \(/)).toBeVisible()
+  await expect(page.getByText("What's in the projection")).toBeVisible()
 })
