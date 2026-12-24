@@ -29,6 +29,13 @@ export interface StandardMonthLine {
   projected: number | null
   /** null = not tracked for this specific month (e.g. a future utility bill not entered yet). */
   actual: number | null
+  /**
+   * Amount stored on this month's payment/bill row, before the `actual`
+   * null-out for an unticked paused/archived row. The amount editor seeds
+   * from this so an unchanged save doesn't overwrite the recorded figure
+   * with the item's configured amount.
+   */
+  recordedAmount: number | null
   dueDay: number | null
   /** Full due date (utilities only) - offset from month-end rather than a fixed day-of-month. */
   dueDate: string | null
@@ -214,6 +221,7 @@ export class StandardMonthService {
         label: utility.name,
         projected: billTrend.average ?? 0,
         actual: monthBill ? round(monthBill.amount) : null,
+        recordedAmount: monthBill ? round(monthBill.amount) : null,
         dueDay: null,
         dueDate: dueDate?.toISO() ?? null,
         // No bill on record for this month yet means `dueDate` (if set) came
@@ -244,6 +252,8 @@ export class StandardMonthService {
     )
 
     for (const bill of recurringBills) {
+      // Removed items stay hidden even with a payment record.
+      if (!bill.isActive) continue
       const payment = recurringBillPaymentById.get(bill.id)
       // Shared rule: active bills appear in their due months (and any month
       // with a payment row, even an unticked one so it stays editable).
@@ -260,8 +270,9 @@ export class StandardMonthService {
         key: `recurring-bill-${bill.id}`,
         bucket: 'expense',
         label: isNonMonthly ? `${bill.name} (Bill)` : bill.name,
-        projected: bill.amount,
+        projected: actual === null ? null : bill.amount,
         actual,
+        recordedAmount: payment?.amount ?? null,
         dueDay: bill.dueDay,
         dueDate: null,
         dueDateEstimated: false,
@@ -294,6 +305,8 @@ export class StandardMonthService {
     for (const user of users) {
       const userSubscriptions = subscriptions.filter((sub) => sub.userId === user.id)
       for (const sub of userSubscriptions) {
+        // Removed items stay hidden even with a payment record.
+        if (!sub.isActive) continue
         const payment = subscriptionPaymentById.get(sub.id)
         // Same shared rule as recurring bills above, including the editable
         // unticked row for a paused/archived subscription.
@@ -305,8 +318,9 @@ export class StandardMonthService {
           key: `subscription-${sub.id}`,
           bucket: 'expense',
           label: `${sub.name} (${user.fullName ?? user.email})`,
-          projected: sub.amount,
+          projected: actual === null ? null : sub.amount,
           actual,
+          recordedAmount: payment?.amount ?? null,
           dueDay: sub.dayOfMonth,
           dueDate: null,
           dueDateEstimated: false,
@@ -385,6 +399,7 @@ export class StandardMonthService {
           label: expense.name,
           projected: null,
           actual: round(thisMonthActuals.reduce((sum, actual) => sum + actual.amount, 0)),
+          recordedAmount: null,
           dueDay: null,
           dueDate: null,
           dueDateEstimated: false,
@@ -427,6 +442,7 @@ export class StandardMonthService {
           thisMonthActuals.length > 0
             ? round(thisMonthActuals.reduce((sum, actual) => sum + actual.amount, 0))
             : null,
+        recordedAmount: null,
         dueDay: null,
         dueDate: null,
         dueDateEstimated: false,

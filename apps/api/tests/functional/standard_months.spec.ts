@@ -375,6 +375,7 @@ test.group('StandardMonths / show', () => {
       frequency: 'monthly',
     })
     removedBill.isActive = false
+    removedBill.isPaused = true
     await removedBill.save()
     await RecurringBillPayment.create({
       recurringBillId: removedBill.id,
@@ -390,6 +391,7 @@ test.group('StandardMonths / show', () => {
       amount: 9.99,
     })
     removedSub.isActive = false
+    removedSub.isArchived = true
     await removedSub.save()
     await SubscriptionPayment.create({
       userSubscriptionId: removedSub.id,
@@ -567,6 +569,7 @@ test.group('StandardMonths / show', () => {
     assert.isDefined(billLine)
     assert.equal(billLine.paid, false)
     assert.isNull(billLine.actual)
+    assert.isNull(billLine.projected)
     assert.isTrue(billLine.editable)
 
     const subLine = body.expenses.lines.find(
@@ -575,6 +578,7 @@ test.group('StandardMonths / show', () => {
     assert.isDefined(subLine)
     assert.equal(subLine.paid, false)
     assert.isNull(subLine.actual)
+    assert.isNull(subLine.projected)
     assert.isTrue(subLine.editable)
 
     // The rows stay visible so they can be ticked again, but an unticked

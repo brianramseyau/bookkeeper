@@ -309,7 +309,32 @@ test.group('Dashboard / summary', () => {
 
     // Compare every month, not just June: a key that dropped the year could
     // leak the August 2026 payments into August 2025 and leave June at zero.
+    assert.isArray(baseline.body().monthlyExpenses)
+    assert.lengthOf(baseline.body().monthlyExpenses, 12)
     assert.deepEqual(response.body().monthlyExpenses, baseline.body().monthlyExpenses)
+
+    // Positive control: a paid row inside the window must change the series.
+    await RecurringBillPayment.create({
+      recurringBillId: pausedBill.id,
+      year: 2025,
+      month: 8,
+      amount: 77,
+      paid: true,
+    })
+    const withInWindowPayment = await client
+      .get('/api/dashboard/summary?year=2026&month=6')
+      .loginAs(adam)
+    const baselineAugust = baseline
+      .body()
+      .monthlyExpenses.find(
+        (m: { year: number; month: number }) => m.year === 2025 && m.month === 8
+      )
+    const august = withInWindowPayment
+      .body()
+      .monthlyExpenses.find(
+        (m: { year: number; month: number }) => m.year === 2025 && m.month === 8
+      )
+    assert.equal(august.total - baselineAugust.total, 77)
   })
 
   test('excludes actuals for an expense flagged excludeFromBudget from the monthlyExpenses window', async ({

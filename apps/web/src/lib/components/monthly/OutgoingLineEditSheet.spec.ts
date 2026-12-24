@@ -74,6 +74,25 @@ describe('OutgoingLineEditSheet', () => {
     expect(screen.queryByLabelText('Received on')).toBeNull()
   })
 
+  it('prefers the recorded amount over the projected amount for an unticked line', () => {
+    render(OutgoingLineEditSheet, {
+      props: baseProps({
+        target: {
+          mode: 'subscription',
+          line: makeLine({
+            key: 'subscription-9',
+            actual: null,
+            recordedAmount: 15,
+            projected: 20,
+            paid: false,
+          }),
+        },
+      }),
+    })
+
+    expect(screen.getByLabelText('Amount')).toHaveValue(15)
+  })
+
   it('titles an expense-add sheet "Add <line>" with an "Add entry" button', () => {
     render(OutgoingLineEditSheet, {
       props: baseProps({
