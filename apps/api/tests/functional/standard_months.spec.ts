@@ -515,6 +515,108 @@ test.group('StandardMonths / show', () => {
     assert.isFalse(expenseLine.estimated)
   })
 
+  test('keeps unticked paused and archived rows editable without counting them', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+
+    const pausedBill = await RecurringBill.create({
+      name: 'Paused Internet',
+      amount: 110,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    pausedBill.isPaused = true
+    await pausedBill.save()
+    await RecurringBillPayment.create({
+      recurringBillId: pausedBill.id,
+      year: 2026,
+      month: 2,
+      amount: 110,
+      paid: false,
+    })
+
+    const archivedSub = await UserSubscription.create({
+      userId: adam.id,
+      name: 'Archived Gym',
+      amount: 25,
+      isRecurring: true,
+      dayOfMonth: 5,
+    })
+    archivedSub.isArchived = true
+    await archivedSub.save()
+    await SubscriptionPayment.create({
+      userSubscriptionId: archivedSub.id,
+      year: 2026,
+      month: 2,
+      amount: 25,
+      paid: false,
+    })
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    const body = response.body()
+    const billLine = body.expenses.lines.find(
+      (l: { key: string }) => l.key === `recurring-bill-${pausedBill.id}`
+    )
+    assert.isDefined(billLine)
+    assert.equal(billLine.paid, false)
+    assert.isNull(billLine.actual)
+    assert.isTrue(billLine.editable)
+
+    const subLine = body.expenses.lines.find(
+      (l: { key: string }) => l.key === `subscription-${archivedSub.id}`
+    )
+    assert.isDefined(subLine)
+    assert.equal(subLine.paid, false)
+    assert.isNull(subLine.actual)
+    assert.isTrue(subLine.editable)
+
+    // The rows stay visible so they can be ticked again, but an unticked
+    // paused/archived payment is not confirmed spending.
+    assert.equal(body.expenses.actualTotal, 0)
+  })
+
+  test('keeps an active unticked subscription row at its recorded amount', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+
+    const activeSub = await UserSubscription.create({
+      userId: adam.id,
+      name: 'Active Streaming',
+      amount: 20,
+      isRecurring: true,
+      dayOfMonth: 5,
+    })
+    await SubscriptionPayment.create({
+      userSubscriptionId: activeSub.id,
+      year: 2026,
+      month: 2,
+      amount: 15,
+      paid: false,
+    })
+
+    const response = await client
+      .get('/api/standard-month')
+      .qs({ year: 2026, month: 2 })
+      .loginAs(adam)
+
+    response.assertStatus(200)
+    const line = response
+      .body()
+      .expenses.lines.find((l: { key: string }) => l.key === `subscription-${activeSub.id}`)
+    assert.isDefined(line)
+    assert.equal(line.paid, false)
+    assert.equal(line.actual, 15)
+  })
+
   test('a quarterly recurring bill only appears in its actual due month, at its full non-amortized amount', async ({
     client,
     assert,

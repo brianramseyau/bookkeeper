@@ -246,11 +246,14 @@ export class StandardMonthService {
     for (const bill of recurringBills) {
       const payment = recurringBillPaymentById.get(bill.id)
       // Shared rule: active bills appear in their due months (and any month
-      // with a payment row, even an unticked one so it stays editable);
-      // paused/archived bills only appear in a month whose payment is
-      // actually ticked; removed bills never appear.
+      // with a payment row, even an unticked one so it stays editable).
+      // Paused/archived bills only count when the payment is ticked, but an
+      // existing unticked row still gets a line with no actual amount so the
+      // user can tick it again - removing it would make the row unreachable.
       const amount = recurringBillAmountForMonth(bill, payment, year, month)
-      if (amount === null) continue
+      const isPausedOrArchived = bill.isPaused || bill.isArchived
+      if (amount === null && !(isPausedOrArchived && payment !== undefined)) continue
+      const actual = payment?.paid === false && isPausedOrArchived ? null : amount
       const isNonMonthly = bill.frequency !== 'monthly'
 
       lines.push({
@@ -258,7 +261,7 @@ export class StandardMonthService {
         bucket: 'expense',
         label: isNonMonthly ? `${bill.name} (Bill)` : bill.name,
         projected: bill.amount,
-        actual: amount,
+        actual,
         dueDay: bill.dueDay,
         dueDate: null,
         dueDateEstimated: false,
@@ -292,15 +295,18 @@ export class StandardMonthService {
       const userSubscriptions = subscriptions.filter((sub) => sub.userId === user.id)
       for (const sub of userSubscriptions) {
         const payment = subscriptionPaymentById.get(sub.id)
-        // Same shared rule as recurring bills above.
+        // Same shared rule as recurring bills above, including the editable
+        // unticked row for a paused/archived subscription.
         const amount = subscriptionAmountForMonth(sub, payment)
-        if (amount === null) continue
+        const isPausedOrArchived = sub.isPaused || sub.isArchived
+        if (amount === null && !(isPausedOrArchived && payment !== undefined)) continue
+        const actual = payment?.paid === false && isPausedOrArchived ? null : amount
         lines.push({
           key: `subscription-${sub.id}`,
           bucket: 'expense',
           label: `${sub.name} (${user.fullName ?? user.email})`,
           projected: sub.amount,
-          actual: amount,
+          actual,
           dueDay: sub.dayOfMonth,
           dueDate: null,
           dueDateEstimated: false,

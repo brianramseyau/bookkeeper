@@ -267,6 +267,7 @@ test.group('Dashboard / summary', () => {
 
   test('ignores payment rows outside the trailing window', async ({ client, assert }) => {
     const adam = await loginAsAdam()
+    const baseline = await client.get('/api/dashboard/summary?year=2026&month=6').loginAs(adam)
 
     // A paused bill / archived subscription only counts when its payment is
     // ticked, so a payment in August must not leak into a window ending in
@@ -306,12 +307,9 @@ test.group('Dashboard / summary', () => {
 
     const response = await client.get('/api/dashboard/summary?year=2026&month=6').loginAs(adam)
 
-    const june = response
-      .body()
-      .monthlyExpenses.find(
-        (m: { year: number; month: number }) => m.year === 2026 && m.month === 6
-      )
-    assert.equal(june.total, 0)
+    // Compare every month, not just June: a key that dropped the year could
+    // leak the August 2026 payments into August 2025 and leave June at zero.
+    assert.deepEqual(response.body().monthlyExpenses, baseline.body().monthlyExpenses)
   })
 
   test('excludes actuals for an expense flagged excludeFromBudget from the monthlyExpenses window', async ({
