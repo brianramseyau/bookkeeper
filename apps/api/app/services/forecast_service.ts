@@ -46,7 +46,16 @@ export interface ForecastMonth {
   year: number
   month: number
   income: number
+  /** All outgoings except wealth: bills + subscriptions + utilities + spending. */
   expenses: number
+  /** Recurring bills due that month, at their entered/payment amount. */
+  bills: number
+  /** Recurring subscription payments. */
+  subscriptions: number
+  /** Utility bills in their actual/predicted billing month. */
+  utilities: number
+  /** Variable spending and recurring expense budgets/averages. */
+  spending: number
   wealth: number
   /** `income - expenses - wealth` for this one month. */
   net: number
@@ -75,6 +84,10 @@ export interface ForecastResult {
     expenses: number
     wealth: number
     net: number
+    bills: number
+    subscriptions: number
+    utilities: number
+    spending: number
   }
   /** Position after the last forecast month. */
   closingPosition: number
@@ -190,6 +203,10 @@ export class ForecastService {
         month: cursor.month,
         income: 0,
         expenses: 0,
+        bills: 0,
+        subscriptions: 0,
+        utilities: 0,
+        spending: 0,
         wealth: 0,
         net: 0,
         position: 0,
@@ -235,7 +252,11 @@ export class ForecastService {
     let running = openingBalance
     for (const month of months) {
       month.income = round(month.income)
-      month.expenses = round(month.expenses)
+      month.bills = round(month.bills)
+      month.subscriptions = round(month.subscriptions)
+      month.utilities = round(month.utilities)
+      month.spending = round(month.spending)
+      month.expenses = round(month.bills + month.subscriptions + month.utilities + month.spending)
       month.wealth = round(month.wealth)
       month.net = round(month.income - month.expenses - month.wealth)
       running = round(running + month.net)
@@ -245,6 +266,10 @@ export class ForecastService {
     const totalIncome = round(months.reduce((sum, month) => sum + month.income, 0))
     const totalExpenses = round(months.reduce((sum, month) => sum + month.expenses, 0))
     const totalWealth = round(months.reduce((sum, month) => sum + month.wealth, 0))
+    const totalBills = round(months.reduce((sum, month) => sum + month.bills, 0))
+    const totalSubscriptions = round(months.reduce((sum, month) => sum + month.subscriptions, 0))
+    const totalUtilities = round(months.reduce((sum, month) => sum + month.utilities, 0))
+    const totalSpending = round(months.reduce((sum, month) => sum + month.spending, 0))
 
     return {
       start: { year: start.year, month: start.month },
@@ -258,6 +283,10 @@ export class ForecastService {
         expenses: totalExpenses,
         wealth: totalWealth,
         net: round(totalIncome - totalExpenses - totalWealth),
+        bills: totalBills,
+        subscriptions: totalSubscriptions,
+        utilities: totalUtilities,
+        spending: totalSpending,
       },
       closingPosition: running,
     }
@@ -336,7 +365,7 @@ export class ForecastService {
         if (!isUtilityBillingMonth(utility, bills, month.year, month.month)) continue
         const exact = bills.find((bill) => bill.year === month.year && bill.month === month.month)
         const amount = exact ? exact.amount : average * inflationFactor(rate, index)
-        month.expenses += amount
+        month.utilities += amount
       }
     }
   }
@@ -376,7 +405,7 @@ export class ForecastService {
             continue
           }
         }
-        month.expenses += payment?.amount ?? bill.amount
+        month.bills += payment?.amount ?? bill.amount
       }
     }
   }
@@ -402,7 +431,7 @@ export class ForecastService {
       for (const month of months) {
         const payment = paymentByPeriod.get(`${subscription.id}-${month.year}-${month.month}`)
         if (payment === undefined && (subscription.isPaused || subscription.isArchived)) continue
-        month.expenses += payment?.amount ?? subscription.amount
+        month.subscriptions += payment?.amount ?? subscription.amount
       }
     }
   }
@@ -461,7 +490,7 @@ export class ForecastService {
       // the expense has since been paused or archived.
       for (const [index, amount] of futureByMonth) {
         if (isWealth) months[index]!.wealth += amount
-        else months[index]!.expenses += amount
+        else months[index]!.spending += amount
       }
 
       const isProjected = !expense.isPaused && !expense.isArchived
@@ -493,7 +522,7 @@ export class ForecastService {
         const grow = !usesBudget && !isWealth ? inflationFactor(rate, index) : 1
         const amount = baseline * grow
         if (isWealth) month.wealth += amount
-        else month.expenses += amount
+        else month.spending += amount
       }
     }
   }

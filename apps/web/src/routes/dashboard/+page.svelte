@@ -140,7 +140,7 @@
     data ? round2(data.monthlyExpenses.reduce((sum, m) => sum + m.total, 0)) : 0
   )
   const incomeTotal = $derived(round2(data?.totalIncome ?? 0))
-  const yearPosition = $derived(round2(incomeTotal - expenseTotal))
+  const yearPosition = $derived(round2(incomeTotal - expenseTotal - (data?.totalWealth ?? 0)))
   const yearSign = $derived(signOf(yearPosition))
   const incomeVsExpensePie = $derived.by(() => {
     const slices: { label: string; value: number; color: string }[] = []
@@ -283,10 +283,8 @@
       <Card class="p-4">
         <h3 class="text-foreground text-sm font-semibold">Income vs expenses (12 months)</h3>
         <p class="text-muted-foreground mt-0.5 text-xs">
-          Net income against logged expenses (excluding recurring bills and subscriptions) through {monthName(
-            monthState.month
-          )}
-          {monthState.year}
+          Net income against bills and logged spending through {monthName(monthState.month)}
+          {monthState.year}. The centre also subtracts wealth contributions.
         </p>
         <div class="mt-3">
           <PieChart
@@ -295,6 +293,12 @@
             center={positionCenter}
           />
         </div>
+        {#if data}
+          <p class="text-muted-foreground mt-2 text-xs">
+            Net subtracts {formatCurrency(data.totalWealth)} of wealth contributions, which aren't counted
+            as expenses.
+          </p>
+        {/if}
       </Card>
     </div>
   </section>
@@ -321,7 +325,15 @@
   <div class="mt-6 flex flex-col gap-8">
     {@render rightNow(data)}
     {#if data.forecast}
-      <ForecastSection forecast={data.forecast} />
+      <ForecastSection
+        forecast={data.forecast}
+        historical={{
+          income: incomeTotal,
+          expenses: expenseTotal,
+          wealth: data.totalWealth,
+          net: yearPosition,
+        }}
+      />
     {/if}
     {@render overTime()}
   </div>

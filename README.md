@@ -145,6 +145,12 @@ running positive/negative position.
   three of those months, so a one-off doesn't become a permanent monthly
   cost. Utilities use their rolling bill average and only appear in the
   months their billing cycle falls due.
+- The section compares the projection with the Dashboard's trailing
+  12 months, side by side. That history now includes recurring bills and
+  subscriptions too (from their payment records, or their current amount
+  where a due month has no record), so "bills and spending" means the same
+  thing in both columns. Wealth contributions are shown separately in both;
+  they still reduce the projected position and the 12-month donut's net.
 - Only those historical baselines are inflated. Set
   `FORECAST_ANNUAL_INFLATION_RATE` (default `0.03`, i.e. 3%) in the
   environment; it's already wired through `docker-compose.yml`.

@@ -180,6 +180,91 @@ test.group('Dashboard / summary', () => {
     assert.lengthOf(response.body().monthlyExpenses, 12)
   })
 
+  test('includes recurring bills and subscriptions in the monthlyExpenses window', async ({
+    client,
+    assert,
+  }) => {
+    const adam = await loginAsAdam()
+    const today = DateTime.local()
+
+    // Active items with no payment record use their current amount, matching
+    // the standard-month view's assumption for a due past/current month.
+    await RecurringBill.create({
+      name: 'Rent',
+      amount: 1000,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    await UserSubscription.create({
+      userId: adam.id,
+      name: 'Streaming',
+      amount: 20,
+      isRecurring: true,
+      dayOfMonth: 5,
+    })
+
+    // A logged payment amount wins, and keeps a paused/archived item in the
+    // month it actually left the account.
+    const pausedBill = await RecurringBill.create({
+      name: 'Paused Internet',
+      amount: 80,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    pausedBill.isPaused = true
+    await pausedBill.save()
+    await RecurringBillPayment.create({
+      recurringBillId: pausedBill.id,
+      year: today.year,
+      month: today.month,
+      amount: 95,
+      paid: true,
+    })
+
+    const archivedSub = await UserSubscription.create({
+      userId: adam.id,
+      name: 'Archived Gym',
+      amount: 30,
+      isRecurring: true,
+      dayOfMonth: 5,
+    })
+    archivedSub.isArchived = true
+    await archivedSub.save()
+    await SubscriptionPayment.create({
+      userSubscriptionId: archivedSub.id,
+      year: today.year,
+      month: today.month,
+      amount: 35,
+      paid: true,
+    })
+
+    // A removed bill stays out even with a payment record.
+    const removedBill = await RecurringBill.create({
+      name: 'Removed Bill',
+      amount: 999,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    removedBill.isActive = false
+    await removedBill.save()
+    await RecurringBillPayment.create({
+      recurringBillId: removedBill.id,
+      year: today.year,
+      month: today.month,
+      amount: 999,
+      paid: true,
+    })
+
+    const response = await client.get('/api/dashboard/summary').loginAs(adam)
+
+    const current = response
+      .body()
+      .monthlyExpenses.find(
+        (m: { year: number; month: number }) => m.year === today.year && m.month === today.month
+      )
+    assert.equal(current.total, 1000 + 20 + 95 + 35)
+  })
+
   test('excludes actuals for an expense flagged excludeFromBudget from the monthlyExpenses window', async ({
     client,
     assert,

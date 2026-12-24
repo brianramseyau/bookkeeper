@@ -184,14 +184,27 @@ export default class DashboardController {
   }
 
   /**
-   * Total actual spend per month for the trailing window ending at the
-   * viewed month - utility bills and expense actuals are the two tables
-   * with real per-month historical depth (recurring bills/subscriptions
-   * only carry a current snapshot amount, not a monthly log, so they're
-   * left out to avoid implying a false history).
+   * Total spend per month for the trailing window ending at the viewed
+   * month. This is the Dashboard's one complete outgoings series: utility
+   * bills, expense actuals, recurring bills and subscriptions.
+   *
+   * Recurring bills/subscriptions used to be left out because they only
+   * carried a current snapshot amount. They now have real monthly payment
+   * records, so a logged payment's amount is used where one exists, and the
+   * item's current amount stands in for a due month with no record - the
+   * same estimate the standard-month view already makes for past months.
+   * Paused/archived items only count in a month they were actually paid;
+   * removed items never do. Wealth contributions stay in their own series
+   * (`monthlyWealth`) because they are not spending.
    */
   private async monthlyExpenses(viewed: DateTime) {
     const start = viewed.startOf('month').minus({ months: MONTHLY_EXPENSE_WINDOW - 1 })
+    const startIndex = start.year * 12 + start.month
+    const endIndex = viewed.year * 12 + viewed.month
+    const inWindow = (year: number, month: number) => {
+      const index = year * 12 + month
+      return index >= startIndex && index <= endIndex
+    }
 
     const ignoredExpenses = await Expense.query()
       .where((query) => {
@@ -200,7 +213,14 @@ export default class DashboardController {
       .select('id')
     const ignoredExpenseIds = ignoredExpenses.map((expense) => expense.id)
 
-    const [utilityBills, expenseActuals] = await Promise.all([
+    const [
+      utilityBills,
+      expenseActuals,
+      recurringBills,
+      subscriptions,
+      recurringBillPayments,
+      subscriptionPayments,
+    ] = await Promise.all([
       UtilityBill.query().preload('utility'),
       // Actuals belonging to an ignored expense (e.g. Credit Card, whose
       // spend already shows up under other expenses) are left out here too,
@@ -209,6 +229,14 @@ export default class DashboardController {
       ignoredExpenseIds.length
         ? ExpenseMonthlyActual.query().whereNotIn('expenseId', ignoredExpenseIds)
         : ExpenseMonthlyActual.query(),
+      RecurringBill.query(),
+      UserSubscription.query().where('isRecurring', true),
+      RecurringBillPayment.query()
+        .whereBetween('year', [start.year, viewed.year])
+        .whereBetween('month', [1, 12]),
+      SubscriptionPayment.query()
+        .whereBetween('year', [start.year, viewed.year])
+        .whereBetween('month', [1, 12]),
     ])
 
     const totals = new Map<string, number>()
@@ -224,6 +252,57 @@ export default class DashboardController {
     }
     for (const actual of expenseActuals) {
       addTotal(actual.occurredOn.year, actual.occurredOn.month, actual.amount)
+    }
+
+    const billPaymentByPeriod = new Map<string, RecurringBillPayment>()
+    for (const payment of recurringBillPayments) {
+      if (!inWindow(payment.year, payment.month)) continue
+      billPaymentByPeriod.set(
+        `${payment.recurringBillId}-${payment.year}-${payment.month}`,
+        payment
+      )
+    }
+    for (const bill of recurringBills) {
+      if (!bill.isActive) continue
+      for (let i = 0; i < MONTHLY_EXPENSE_WINDOW; i++) {
+        const cursor = start.plus({ months: i })
+        const payment = billPaymentByPeriod.get(`${bill.id}-${cursor.year}-${cursor.month}`)
+        if (payment === undefined) {
+          if (bill.isPaused || bill.isArchived) continue
+          if (
+            !isRecurringBillDueMonth(
+              bill.frequency,
+              bill.dueMonth,
+              bill.dueYear,
+              cursor.year,
+              cursor.month
+            )
+          ) {
+            continue
+          }
+        }
+        addTotal(cursor.year, cursor.month, payment?.amount ?? bill.amount)
+      }
+    }
+
+    const subscriptionPaymentByPeriod = new Map<string, SubscriptionPayment>()
+    for (const payment of subscriptionPayments) {
+      if (!inWindow(payment.year, payment.month)) continue
+      subscriptionPaymentByPeriod.set(
+        `${payment.userSubscriptionId}-${payment.year}-${payment.month}`,
+        payment
+      )
+    }
+    for (const subscription of subscriptions) {
+      if (!subscription.isActive) continue
+      for (let i = 0; i < MONTHLY_EXPENSE_WINDOW; i++) {
+        const cursor = start.plus({ months: i })
+        const payment = subscriptionPaymentByPeriod.get(
+          `${subscription.id}-${cursor.year}-${cursor.month}`
+        )
+        if (payment === undefined && (subscription.isPaused || subscription.isArchived)) continue
+        addTotal(cursor.year, cursor.month, payment?.amount ?? subscription.amount)
+      }
     }
 
     const months: { year: number; month: number; total: number }[] = []

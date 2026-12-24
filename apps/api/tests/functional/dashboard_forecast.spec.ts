@@ -104,6 +104,10 @@ test.group('Dashboard / forecast', (group) => {
 
     assert.equal(body.forecast.totals.income, 48000)
     assert.equal(body.forecast.totals.expenses, 1440)
+    assert.equal(body.forecast.totals.bills, 1200)
+    assert.equal(body.forecast.totals.subscriptions, 240)
+    assert.equal(body.forecast.totals.utilities, 0)
+    assert.equal(body.forecast.totals.spending, 0)
     assert.equal(body.forecast.totals.wealth, 0)
     assert.equal(body.forecast.totals.net, 46560)
     // No carryover for the first forecast month, so the running position is
@@ -636,7 +640,16 @@ test.group('Dashboard / forecast', (group) => {
       assert.equal(month.net, 0)
       assert.equal(month.position, 0)
     }
-    assert.deepEqual(body.forecast.totals, { income: 0, expenses: 0, wealth: 0, net: 0 })
+    assert.deepEqual(body.forecast.totals, {
+      income: 0,
+      expenses: 0,
+      wealth: 0,
+      net: 0,
+      bills: 0,
+      subscriptions: 0,
+      utilities: 0,
+      spending: 0,
+    })
     assert.equal(body.forecast.closingPosition, 0)
     assert.isFalse(body.forecast.openingBalanceSet)
   })
