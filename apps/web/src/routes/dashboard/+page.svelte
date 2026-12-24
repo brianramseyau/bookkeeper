@@ -148,7 +148,7 @@
   // tab against a rolled-back API has neither, so the section shows just
   // the projection rather than formatting missing values as NaN.
   const forecastHistory = $derived.by(() => {
-    if (!data?.forecast || typeof data.forecast.totals.bills !== 'number') return null
+    if (!data?.forecast || typeof data.forecast.totals?.bills !== 'number') return null
     const start = data.monthlyExpenses[0]
     const end = data.monthlyExpenses[data.monthlyExpenses.length - 1]
     if (!start || !end) return null
