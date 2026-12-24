@@ -24,9 +24,12 @@ import { isOutgoingVisibleForMonth } from '#services/outgoing_visibility'
 import { WEALTH_BUCKETS } from '#services/expense_bucket'
 import {
   compareByDaysUntilDue,
-  isRecurringBillDueMonth,
   nextUnpaidRecurringBillDueDate,
 } from '#services/recurring_bill_due_date'
+import {
+  recurringBillAmountForMonth,
+  subscriptionAmountForMonth,
+} from '#services/recurring_outgoings'
 
 const UPCOMING_BILLS_LIMIT = 5
 const MONTHLY_EXPENSE_WINDOW = 12
@@ -263,25 +266,11 @@ export default class DashboardController {
       )
     }
     for (const bill of recurringBills) {
-      if (!bill.isActive) continue
       for (let i = 0; i < MONTHLY_EXPENSE_WINDOW; i++) {
         const cursor = start.plus({ months: i })
         const payment = billPaymentByPeriod.get(`${bill.id}-${cursor.year}-${cursor.month}`)
-        if (payment === undefined) {
-          if (bill.isPaused || bill.isArchived) continue
-          if (
-            !isRecurringBillDueMonth(
-              bill.frequency,
-              bill.dueMonth,
-              bill.dueYear,
-              cursor.year,
-              cursor.month
-            )
-          ) {
-            continue
-          }
-        }
-        addTotal(cursor.year, cursor.month, payment?.amount ?? bill.amount)
+        const amount = recurringBillAmountForMonth(bill, payment, cursor.year, cursor.month)
+        if (amount !== null) addTotal(cursor.year, cursor.month, amount)
       }
     }
 
@@ -294,14 +283,13 @@ export default class DashboardController {
       )
     }
     for (const subscription of subscriptions) {
-      if (!subscription.isActive) continue
       for (let i = 0; i < MONTHLY_EXPENSE_WINDOW; i++) {
         const cursor = start.plus({ months: i })
         const payment = subscriptionPaymentByPeriod.get(
           `${subscription.id}-${cursor.year}-${cursor.month}`
         )
-        if (payment === undefined && (subscription.isPaused || subscription.isArchived)) continue
-        addTotal(cursor.year, cursor.month, payment?.amount ?? subscription.amount)
+        const amount = subscriptionAmountForMonth(subscription, payment)
+        if (amount !== null) addTotal(cursor.year, cursor.month, amount)
       }
     }
 
@@ -450,25 +438,12 @@ export default class DashboardController {
       recurringBillPayments.map((payment) => [payment.recurringBillId, payment])
     )
     for (const bill of recurringBills) {
-      // Removed bills stay hidden even with a payment record.
-      if (!bill.isActive) continue
-
       const payment = recurringBillPaymentById.get(bill.id)
-      const due = isRecurringBillDueMonth(
-        bill.frequency,
-        bill.dueMonth,
-        bill.dueYear,
-        viewed.year,
-        viewed.month
-      )
-      // A payment record is proof the bill was charged in this month even if
-      // its cycle has since moved. Otherwise only its due month counts.
-      if (!due && payment === undefined) continue
-      // Paused/archived bills keep a month with a payment record - that
-      // spend already happened, and later lifecycle changes must not
-      // retroactively remove it from the breakdown.
-      if (payment === undefined && !isOutgoingVisibleForMonth(bill, false)) continue
-      addTotal(bill.categoryId, payment?.amount ?? bill.amount)
+      // Shared rule: active bills count in their due month or any month with
+      // a payment row; paused/archived ones only in a month whose payment is
+      // ticked; removed ones never.
+      const amount = recurringBillAmountForMonth(bill, payment, viewed.year, viewed.month)
+      if (amount !== null) addTotal(bill.categoryId, amount)
     }
 
     const subscriptionIds = subscriptions.map((subscription) => subscription.id)
@@ -482,13 +457,10 @@ export default class DashboardController {
       subscriptionPayments.map((payment) => [payment.userSubscriptionId, payment])
     )
     for (const subscription of subscriptions) {
-      // Removed subscriptions stay hidden even with a payment record.
-      if (!subscription.isActive) continue
-
       const payment = subscriptionPaymentById.get(subscription.id)
-      // Same history rule as recurring bills above.
-      if (payment === undefined && !isOutgoingVisibleForMonth(subscription, false)) continue
-      addTotal(subscription.categoryId, payment?.amount ?? subscription.amount)
+      // Same shared rule as recurring bills above.
+      const amount = subscriptionAmountForMonth(subscription, payment)
+      if (amount !== null) addTotal(subscription.categoryId, amount)
     }
 
     const categoriesById = new Map(categories.map((category) => [category.id, category]))

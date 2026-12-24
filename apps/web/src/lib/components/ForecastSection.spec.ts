@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte'
+import { render, screen, within } from '@testing-library/svelte'
 import { describe, expect, it } from 'vitest'
 import type { DashboardForecast } from '$lib/api/dashboard'
 import ForecastSection from './ForecastSection.svelte'
@@ -8,10 +8,10 @@ const months = Array.from({ length: 12 }, (_, index) => ({
   month: index + 1,
   income: 1000,
   expenses: 500,
-  bills: 200,
-  subscriptions: 50,
-  utilities: 50,
-  spending: 200,
+  bills: 175,
+  subscriptions: 40,
+  utilities: 60,
+  spending: 225,
   wealth: 100,
   net: 400,
   position: 400 * (index + 1),
@@ -27,60 +27,91 @@ const forecast: DashboardForecast = {
   totals: {
     income: 12000,
     expenses: 6000,
-    wealth: 1200,
     net: 4800,
-    bills: 2400,
-    subscriptions: 600,
-    utilities: 600,
-    spending: 2400,
+    bills: 2100,
+    subscriptions: 500,
+    utilities: 700,
+    spending: 2700,
+    wealth: 1200,
   },
   closingPosition: 4800,
 }
 
-const historical = { income: 14000, expenses: 7000, wealth: 1000, net: 6000 }
+const history = {
+  start: { year: 2026, month: 1 },
+  end: { year: 2026, month: 12 },
+  totals: { income: 14000, expenses: 7000, wealth: 1000, net: 6000 },
+}
+
+function cardFor(label: string): HTMLElement {
+  return screen.getByText(label).closest('div') as HTMLElement
+}
+
+function rowFor(label: string): HTMLElement {
+  const row = screen.getAllByText(label).find((element) => element.closest('tr'))
+  return row?.closest('tr') as HTMLElement
+}
+
+function breakdownFor(label: string): HTMLElement {
+  const dt = screen.getAllByText(label).find((element) => element.tagName === 'DT')
+  return dt?.parentElement as HTMLElement
+}
 
 describe('ForecastSection', () => {
   it('shows the forward window and projected totals', () => {
-    render(ForecastSection, { forecast, historical })
+    render(ForecastSection, { forecast, history })
 
     expect(screen.getByRole('heading', { name: 'Next 12 months' })).toBeInTheDocument()
     expect(screen.getByText(/from Jan 2027 to Dec 2027/)).toBeInTheDocument()
-    expect(screen.getByText('Projected income')).toBeInTheDocument()
-    expect(screen.getByText('Projected bills and spending')).toBeInTheDocument()
-    // The bills-and-spending card, the comparison's projected column, and
-    // the comparison's historical net all show $6,000 in this fixture.
-    expect(screen.getAllByText('$6,000.00')).toHaveLength(3)
-    expect(screen.getByText('Projected net')).toBeInTheDocument()
-    expect(screen.getAllByText('+$4,800.00')).toHaveLength(2)
+    expect(within(cardFor('Projected income')).getByText('$12,000.00')).toBeInTheDocument()
+    expect(
+      within(cardFor('Projected bills and spending')).getByText('$6,000.00')
+    ).toBeInTheDocument()
+    expect(within(cardFor('Projected net')).getByText('+$4,800.00')).toBeInTheDocument()
     expect(screen.getByText('Average $400.00 a month after wealth')).toBeInTheDocument()
-    expect(screen.getByText('Position by Dec 2027')).toBeInTheDocument()
+    expect(within(cardFor('Position by Dec 2027')).getByText('+$4,800.00')).toBeInTheDocument()
     expect(
       screen.getByText('No carryover set for Jan 2027, so this is cumulative net')
     ).toBeInTheDocument()
   })
 
-  it('compares the trailing year with the projection and breaks down the outgoings', () => {
-    render(ForecastSection, { forecast, historical })
+  it('compares the actual historical window with the projection by label', () => {
+    render(ForecastSection, { forecast, history })
 
-    expect(screen.getByText('Last 12 months vs next 12 months')).toBeInTheDocument()
-    expect(screen.getByText('Income')).toBeInTheDocument()
-    expect(screen.getByText('$14,000.00')).toBeInTheDocument()
-    // Projected income appears in both the stat card and the table.
-    expect(screen.getAllByText('$12,000.00')).toHaveLength(2)
-    expect(screen.getByText('$7,000.00')).toBeInTheDocument()
-    expect(screen.getAllByText('Wealth set aside')).toHaveLength(2)
-    // Projected wealth appears in the comparison and the breakdown.
-    expect(screen.getAllByText('$1,200.00')).toHaveLength(2)
+    expect(
+      screen.getByText(
+        'Last 12 months (Jan 2026 to Dec 2026) vs next 12 months (Jan 2027 to Dec 2027)'
+      )
+    ).toBeInTheDocument()
+
+    expect(within(rowFor('Income')).getByText('$14,000.00')).toBeInTheDocument()
+    expect(within(rowFor('Income')).getByText('$12,000.00')).toBeInTheDocument()
+    expect(within(rowFor('Bills and spending')).getByText('$7,000.00')).toBeInTheDocument()
+    expect(within(rowFor('Bills and spending')).getByText('$6,000.00')).toBeInTheDocument()
+    expect(within(rowFor('Wealth set aside')).getByText('$1,000.00')).toBeInTheDocument()
+    expect(within(rowFor('Wealth set aside')).getByText('$1,200.00')).toBeInTheDocument()
+    expect(within(rowFor('Net')).getByText('$6,000.00')).toBeInTheDocument()
+    expect(within(rowFor('Net')).getByText('$4,800.00')).toBeInTheDocument()
+  })
+
+  it('breaks down the projection by category', () => {
+    render(ForecastSection, { forecast, history })
 
     expect(screen.getByText("What's in the projection")).toBeInTheDocument()
-    expect(screen.getByText('Bills')).toBeInTheDocument()
-    // Bills and other spending are both $2,400 in this fixture.
-    expect(screen.getAllByText('$2,400.00')).toHaveLength(2)
-    expect(screen.getByText('Subscriptions')).toBeInTheDocument()
-    // Subscriptions and utilities are both $600.
-    expect(screen.getAllByText('$600.00')).toHaveLength(2)
-    expect(screen.getByText('Utility bills')).toBeInTheDocument()
-    expect(screen.getByText('Other spending')).toBeInTheDocument()
+    expect(within(breakdownFor('Bills')).getByText('$2,100.00')).toBeInTheDocument()
+    expect(within(breakdownFor('Subscriptions')).getByText('$500.00')).toBeInTheDocument()
+    expect(within(breakdownFor('Utility bills')).getByText('$700.00')).toBeInTheDocument()
+    expect(within(breakdownFor('Other spending')).getByText('$2,700.00')).toBeInTheDocument()
+    expect(within(breakdownFor('Wealth set aside')).getByText('$1,200.00')).toBeInTheDocument()
+  })
+
+  it('hides the comparison when the API has no supported history', () => {
+    render(ForecastSection, { forecast, history: null })
+
+    expect(screen.getByRole('heading', { name: 'Next 12 months' })).toBeInTheDocument()
+    expect(screen.getByText('Projected cash flow')).toBeInTheDocument()
+    expect(screen.queryByText(/Last 12 months \(/)).toBeNull()
+    expect(screen.queryByText("What's in the projection")).toBeNull()
   })
 
   it('includes the opening carryover in the closing position when one is set', () => {
@@ -91,7 +122,7 @@ describe('ForecastSection', () => {
         openingBalanceSet: true,
         closingPosition: 5800,
       },
-      historical,
+      history,
     })
 
     expect(screen.getByText('+$5,800.00')).toBeInTheDocument()
@@ -105,13 +136,15 @@ describe('ForecastSection', () => {
         totals: { ...forecast.totals, net: -3200 },
         closingPosition: -3200,
       },
-      historical,
+      history,
     })
 
-    const values = screen.getAllByText('-$3,200.00')
-    expect(values).toHaveLength(3)
-    // The two stat cards are toned; the comparison table cell is plain ink.
-    for (const value of values.slice(0, 2)) expect(value.className).toContain('text-over')
+    expect(within(cardFor('Projected net')).getByText('-$3,200.00').className).toContain(
+      'text-over'
+    )
+    expect(within(cardFor('Position by Dec 2027')).getByText('-$3,200.00').className).toContain(
+      'text-over'
+    )
     expect(screen.getByText(/inflated at 3% a year/)).toBeInTheDocument()
   })
 })

@@ -543,6 +543,23 @@ test.group('Dashboard / forecast', (group) => {
       year: start.year,
       month: start.month,
       amount: 500,
+      paid: true,
+    })
+    // An unticked row on a paused item is an editable placeholder, not proof
+    // of payment, so it must not count.
+    const pausedUnticked = await RecurringBill.create({
+      name: 'Paused Unticked',
+      amount: 700,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    pausedUnticked.isPaused = true
+    await pausedUnticked.save()
+    await RecurringBillPayment.create({
+      recurringBillId: pausedUnticked.id,
+      year: start.year,
+      month: start.month,
+      amount: 700,
       paid: false,
     })
 
@@ -578,7 +595,7 @@ test.group('Dashboard / forecast', (group) => {
       year: start.year,
       month: start.month,
       amount: 30,
-      paid: false,
+      paid: true,
     })
 
     const removed = await RecurringBill.create({

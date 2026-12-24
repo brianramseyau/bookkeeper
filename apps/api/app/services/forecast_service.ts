@@ -16,8 +16,11 @@ import {
   netIncomeForEntries,
   type MarginalRateMap,
 } from '#services/income_netting'
-import { isRecurringBillDueMonth } from '#services/recurring_bill_due_date'
 import { RollingAverageService } from '#services/rolling_average_service'
+import {
+  recurringBillAmountForMonth,
+  subscriptionAmountForMonth,
+} from '#services/recurring_outgoings'
 import { isUtilityBillingMonth } from '#services/utility_billing_period'
 
 /** How many months the Dashboard forecast looks forward - "next year". */
@@ -384,28 +387,15 @@ export class ForecastService {
     }
 
     for (const bill of bills) {
-      // Removed bills stay out entirely. A paused or archived bill is no
-      // longer projected, but a payment row for a month is proof it was
-      // actually charged then - including one whose cycle has since moved
-      // away from that month - so keep those known amounts.
+      // Removed bills stay out entirely. An active bill is projected from
+      // its due cycle; a paused/archived one only counts in a month whose
+      // payment row is actually ticked, including a cycle that has since
+      // moved away from that month.
       if (!bill.isActive) continue
       for (const month of months) {
         const payment = paymentByPeriod.get(`${bill.id}-${month.year}-${month.month}`)
-        if (payment === undefined) {
-          if (bill.isPaused || bill.isArchived) continue
-          if (
-            !isRecurringBillDueMonth(
-              bill.frequency,
-              bill.dueMonth,
-              bill.dueYear,
-              month.year,
-              month.month
-            )
-          ) {
-            continue
-          }
-        }
-        month.bills += payment?.amount ?? bill.amount
+        const amount = recurringBillAmountForMonth(bill, payment, month.year, month.month)
+        if (amount !== null) month.bills += amount
       }
     }
   }
@@ -425,13 +415,13 @@ export class ForecastService {
 
     for (const subscription of subscriptions) {
       // Same lifecycle rule as recurring bills above: removed items stay
-      // out, but a payment row keeps a paused or archived one in the month
-      // money actually left the account.
+      // out, and a paused or archived one only counts in a month whose
+      // payment row is actually ticked.
       if (!subscription.isActive) continue
       for (const month of months) {
         const payment = paymentByPeriod.get(`${subscription.id}-${month.year}-${month.month}`)
-        if (payment === undefined && (subscription.isPaused || subscription.isArchived)) continue
-        month.subscriptions += payment?.amount ?? subscription.amount
+        const amount = subscriptionAmountForMonth(subscription, payment)
+        if (amount !== null) month.subscriptions += amount
       }
     }
   }

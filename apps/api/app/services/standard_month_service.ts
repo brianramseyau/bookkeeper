@@ -12,8 +12,11 @@ import ExpenseMonthlyActual from '#models/expense_monthly_actual'
 import ExpensePayment from '#models/expense_payment'
 import { RollingAverageService } from '#services/rolling_average_service'
 import { isUtilityBillingMonth, utilityDueDateFor } from '#services/utility_billing_period'
-import { isRecurringBillDueMonth } from '#services/recurring_bill_due_date'
 import { isOutgoingVisibleForMonth } from '#services/outgoing_visibility'
+import {
+  recurringBillAmountForMonth,
+  subscriptionAmountForMonth,
+} from '#services/recurring_outgoings'
 import { computeIncomeLines, type IncomeLine } from '#services/income_lines'
 import type { ExpenseBucket } from '#services/expense_bucket'
 
@@ -241,26 +244,13 @@ export class StandardMonthService {
     )
 
     for (const bill of recurringBills) {
-      // Removed bills stay hidden even if they have a payment record.
-      if (!bill.isActive) continue
-
       const payment = recurringBillPaymentById.get(bill.id)
-      // A non-monthly bill (e.g. an annual Council Rates bill) is only ever
-      // actually due once per cycle - only the month it's actually due in
-      // gets a line at all, at its full amount, the same way a non-monthly
-      // utility only shows up in its billing month (see isUtilityBillingMonth
-      // above). A payment record still wins even if the cycle anchor later
-      // moved, since that money genuinely left the account in this month.
-      const due = isRecurringBillDueMonth(bill.frequency, bill.dueMonth, bill.dueYear, year, month)
-      // Any payment record keeps a non-due month visible so an unchecked
-      // paid line doesn't vanish and become impossible to tick again.
-      if (!due && payment === undefined) continue
-
-      // A paused or archived bill is no longer an ongoing obligation, but a
-      // month it was actually paid in is already-spent history - pausing or
-      // archiving it later must not erase that expense from the past. A
-      // payment record also stays visible if it has since been unticked.
-      if (payment === undefined && !isOutgoingVisibleForMonth(bill, false)) continue
+      // Shared rule: active bills appear in their due months (and any month
+      // with a payment row, even an unticked one so it stays editable);
+      // paused/archived bills only appear in a month whose payment is
+      // actually ticked; removed bills never appear.
+      const amount = recurringBillAmountForMonth(bill, payment, year, month)
+      if (amount === null) continue
       const isNonMonthly = bill.frequency !== 'monthly'
 
       lines.push({
@@ -268,7 +258,7 @@ export class StandardMonthService {
         bucket: 'expense',
         label: isNonMonthly ? `${bill.name} (Bill)` : bill.name,
         projected: bill.amount,
-        actual: payment?.amount ?? bill.amount,
+        actual: amount,
         dueDay: bill.dueDay,
         dueDate: null,
         dueDateEstimated: false,
@@ -301,19 +291,16 @@ export class StandardMonthService {
     for (const user of users) {
       const userSubscriptions = subscriptions.filter((sub) => sub.userId === user.id)
       for (const sub of userSubscriptions) {
-        // Removed subscriptions stay hidden even if they have a payment record.
-        if (!sub.isActive) continue
-
         const payment = subscriptionPaymentById.get(sub.id)
-        // Same history rule as recurring bills above - an existing payment
-        // record also keeps the line editable after being unticked.
-        if (payment === undefined && !isOutgoingVisibleForMonth(sub, false)) continue
+        // Same shared rule as recurring bills above.
+        const amount = subscriptionAmountForMonth(sub, payment)
+        if (amount === null) continue
         lines.push({
           key: `subscription-${sub.id}`,
           bucket: 'expense',
           label: `${sub.name} (${user.fullName ?? user.email})`,
           projected: sub.amount,
-          actual: payment?.amount ?? sub.amount,
+          actual: amount,
           dueDay: sub.dayOfMonth,
           dueDate: null,
           dueDateEstimated: false,

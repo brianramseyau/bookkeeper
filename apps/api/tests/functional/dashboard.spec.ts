@@ -265,6 +265,55 @@ test.group('Dashboard / summary', () => {
     assert.equal(current.total, 1000 + 20 + 95 + 35)
   })
 
+  test('ignores payment rows outside the trailing window', async ({ client, assert }) => {
+    const adam = await loginAsAdam()
+
+    // A paused bill / archived subscription only counts when its payment is
+    // ticked, so a payment in August must not leak into a window ending in
+    // June. Both are outside the window but inside the queried year range.
+    const pausedBill = await RecurringBill.create({
+      name: 'Paused Internet',
+      amount: 80,
+      frequency: 'monthly',
+      dueDay: 1,
+    })
+    pausedBill.isPaused = true
+    await pausedBill.save()
+    await RecurringBillPayment.create({
+      recurringBillId: pausedBill.id,
+      year: 2026,
+      month: 8,
+      amount: 95,
+      paid: true,
+    })
+
+    const archivedSub = await UserSubscription.create({
+      userId: adam.id,
+      name: 'Archived Gym',
+      amount: 30,
+      isRecurring: true,
+      dayOfMonth: 5,
+    })
+    archivedSub.isArchived = true
+    await archivedSub.save()
+    await SubscriptionPayment.create({
+      userSubscriptionId: archivedSub.id,
+      year: 2026,
+      month: 8,
+      amount: 35,
+      paid: true,
+    })
+
+    const response = await client.get('/api/dashboard/summary?year=2026&month=6').loginAs(adam)
+
+    const june = response
+      .body()
+      .monthlyExpenses.find(
+        (m: { year: number; month: number }) => m.year === 2026 && m.month === 6
+      )
+    assert.equal(june.total, 0)
+  })
+
   test('excludes actuals for an expense flagged excludeFromBudget from the monthlyExpenses window', async ({
     client,
     assert,

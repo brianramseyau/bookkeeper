@@ -126,6 +126,22 @@ describe('dashboard page', () => {
   it('shows the next 12 months forecast', async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue({
       ...baseSummary,
+      totalIncome: 14000,
+      totalWealth: 1000,
+      monthlyExpenses: [
+        { year: 2025, month: 4, total: 7000 / 12 },
+        { year: 2025, month: 5, total: 7000 / 12 },
+        { year: 2025, month: 6, total: 7000 / 12 },
+        { year: 2025, month: 7, total: 7000 / 12 },
+        { year: 2025, month: 8, total: 7000 / 12 },
+        { year: 2025, month: 9, total: 7000 / 12 },
+        { year: 2025, month: 10, total: 7000 / 12 },
+        { year: 2025, month: 11, total: 7000 / 12 },
+        { year: 2025, month: 12, total: 7000 / 12 },
+        { year: 2026, month: 1, total: 7000 / 12 },
+        { year: 2026, month: 2, total: 7000 / 12 },
+        { year: 2026, month: 3, total: 7000 / 12 },
+      ],
       forecast: {
         start: { year: 2026, month: 4 },
         end: { year: 2027, month: 3 },
@@ -163,6 +179,7 @@ describe('dashboard page', () => {
     expect(await screen.findByRole('heading', { name: 'Next 12 months' })).toBeInTheDocument()
     // The forecast stat card and the comparison table both show projected income.
     expect(screen.getAllByText('$12,000.00')).toHaveLength(2)
+    expect(screen.getByText(/Last 12 months \(Apr 2025 to Mar 2026\)/)).toBeInTheDocument()
     // Projected net and closing position are both +$6,000 with no carryover.
     // Net and closing position cards; the comparison's net uses an
     // unsigned currency figure.
@@ -177,6 +194,24 @@ describe('dashboard page', () => {
     expect(await screen.findByRole('heading', { name: 'Right now' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Over time' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Next 12 months' })).toBeNull()
+  })
+
+  it('omits the comparison for an older forecast payload without the breakdown', async () => {
+    const oldForecast = {
+      ...baseForecast,
+      totals: { income: 1000, expenses: 500, wealth: 0, net: 500 },
+    } as unknown as DashboardSummary['forecast']
+    vi.mocked(getDashboardSummary).mockResolvedValue({
+      ...baseSummary,
+      monthlyExpenses: [{ year: 2026, month: 3, total: 500 }],
+      forecast: oldForecast,
+    })
+    render(DashboardPage)
+
+    expect(await screen.findByRole('heading', { name: 'Next 12 months' })).toBeInTheDocument()
+    expect(screen.queryByText(/Last 12 months \(/)).toBeNull()
+    expect(screen.queryByText("What's in the projection")).toBeNull()
+    expect(screen.queryByText(/NaN/)).toBeNull()
   })
 
   it('shows this month’s position, coloured by sign', async () => {
@@ -526,8 +561,7 @@ describe('dashboard page', () => {
     render(DashboardPage)
 
     expect(await screen.findByText('Wealth contributions')).toBeInTheDocument()
-    // The Right now card and the forecast comparison's historical wealth.
-    expect(screen.getAllByText('$750.00')).toHaveLength(2)
+    expect(screen.getByText('$750.00')).toBeInTheDocument()
     expect(screen.getByText('Saved and invested this month')).toBeInTheDocument()
   })
 })

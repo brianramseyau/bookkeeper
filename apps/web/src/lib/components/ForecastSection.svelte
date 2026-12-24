@@ -15,13 +15,23 @@
     net: number
   }
 
-  interface Props {
-    forecast: DashboardForecast
-    /** The Dashboard's trailing 12-month totals, for a like-for-like comparison. */
-    historical: HistoricalTotals
+  interface HistoricalComparison {
+    start: { year: number; month: number }
+    end: { year: number; month: number }
+    totals: HistoricalTotals
   }
 
-  let { forecast, historical }: Props = $props()
+  interface Props {
+    forecast: DashboardForecast
+    /**
+     * The Dashboard's trailing window and totals for a like-for-like
+     * comparison. Null for an older API payload that has no breakdown or a
+     * window that hasn't loaded, in which case the comparison is omitted.
+     */
+    history: HistoricalComparison | null
+  }
+
+  let { forecast, history }: Props = $props()
 
   // Same semantic in/out pair the rest of the Dashboard uses (DESIGN.md ->
   // Colour), not a one-off forecast palette.
@@ -36,28 +46,40 @@
   const startLabel = $derived(monthYearLabel(forecast.start.year, forecast.start.month))
   const endLabel = $derived(monthYearLabel(forecast.end.year, forecast.end.month))
 
-  const comparisonRows = $derived([
-    {
-      label: 'Income',
-      historical: historical.income,
-      projected: forecast.totals.income,
-    },
-    {
-      label: 'Bills and spending',
-      historical: historical.expenses,
-      projected: forecast.totals.expenses,
-    },
-    {
-      label: 'Wealth set aside',
-      historical: historical.wealth,
-      projected: forecast.totals.wealth,
-    },
-    {
-      label: 'Net',
-      historical: historical.net,
-      projected: forecast.totals.net,
-    },
-  ])
+  const historyStartLabel = $derived(
+    history ? monthYearLabel(history.start.year, history.start.month) : ''
+  )
+  const historyEndLabel = $derived(
+    history ? monthYearLabel(history.end.year, history.end.month) : ''
+  )
+  const historyRangeLabel = $derived(`${historyStartLabel} to ${historyEndLabel}`)
+  const forecastRangeLabel = $derived(`${startLabel} to ${endLabel}`)
+
+  const comparisonRows = $derived.by(() => {
+    if (!history) return []
+    return [
+      {
+        label: 'Income',
+        historical: history.totals.income,
+        projected: forecast.totals.income,
+      },
+      {
+        label: 'Bills and spending',
+        historical: history.totals.expenses,
+        projected: forecast.totals.expenses,
+      },
+      {
+        label: 'Wealth set aside',
+        historical: history.totals.wealth,
+        projected: forecast.totals.wealth,
+      },
+      {
+        label: 'Net',
+        historical: history.totals.net,
+        projected: forecast.totals.net,
+      },
+    ]
+  })
 </script>
 
 <section aria-labelledby="forecast-heading">
@@ -96,90 +118,99 @@
     </StatGrid>
   </div>
 
-  <Card class="mt-4 p-4">
-    <h3 class="text-foreground text-sm font-semibold">Last 12 months vs next 12 months</h3>
-    <p class="text-muted-foreground mt-0.5 text-xs">
-      Historical income includes one-off and other income; the projection uses your active sources.
-      Bills and spending include recurring bills and subscriptions in both columns.
-    </p>
+  {#if history}
+    <Card class="mt-4 p-4">
+      <h3 class="text-foreground text-sm font-semibold">
+        Last 12 months ({historyRangeLabel}) vs next 12 months ({forecastRangeLabel})
+      </h3>
+      <p class="text-muted-foreground mt-0.5 text-xs">
+        Historical income includes one-off and other income; the projection uses your active
+        sources. Bills and spending include recurring bills and subscriptions in both columns;
+        historical bills use a logged payment amount or the current amount where nothing was logged.
+      </p>
 
-    <div class="mt-3 overflow-x-auto">
-      <table class="block w-full border-collapse text-sm sm:table">
-        <thead class="hidden sm:table-header-group">
-          <tr class="border-border border-b">
-            <th class="text-muted-foreground px-2 py-1 text-left font-semibold">
-              <span class="sr-only">Measure</span>
-            </th>
-            <th class="text-muted-foreground px-2 py-1 text-right font-semibold">
-              Last 12 months
-            </th>
-            <th class="text-muted-foreground px-2 py-1 text-right font-semibold">
-              Next 12 months
-            </th>
-          </tr>
-        </thead>
-        <tbody class="block sm:table-row-group">
-          {#each comparisonRows as row (row.label)}
-            <tr
-              class="border-rule block border-b py-2 last:border-0 sm:table-row sm:border-b sm:py-1"
-            >
-              <td class="text-ink w-full font-medium sm:table-cell sm:w-auto sm:px-2 sm:py-1">
-                {row.label}
-              </td>
-              <td
-                class="text-ink flex items-center justify-between gap-3 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
-              >
-                <span class="text-muted-foreground text-xs sm:hidden">Last 12 months</span>
-                <span class="font-figures">{formatCurrency(row.historical)}</span>
-              </td>
-              <td
-                class="text-ink flex items-center justify-between gap-3 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
-              >
-                <span class="text-muted-foreground text-xs sm:hidden">Next 12 months</span>
-                <span class="font-figures">{formatCurrency(row.projected)}</span>
-              </td>
+      <div class="mt-3 overflow-x-auto">
+        <table class="block w-full border-collapse text-sm sm:table">
+          <thead class="hidden sm:table-header-group">
+            <tr class="border-border border-b">
+              <th class="text-muted-foreground px-2 py-1 text-left font-semibold">
+                <span class="sr-only">Measure</span>
+              </th>
+              <th class="text-muted-foreground px-2 py-1 text-right font-semibold">
+                {historyStartLabel} to {historyEndLabel}
+              </th>
+              <th class="text-muted-foreground px-2 py-1 text-right font-semibold">
+                {startLabel} to {endLabel}
+              </th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody class="block sm:table-row-group">
+            {#each comparisonRows as row (row.label)}
+              <tr
+                class="border-rule block border-b py-2 last:border-0 sm:table-row sm:border-b sm:py-1"
+              >
+                <td class="text-ink w-full font-medium sm:table-cell sm:w-auto sm:px-2 sm:py-1">
+                  {row.label}
+                </td>
+                <td
+                  class="text-ink flex items-center justify-between gap-3 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
+                >
+                  <span class="text-muted-foreground text-xs sm:hidden"
+                    >{historyStartLabel} to {historyEndLabel}</span
+                  >
+                  <span class="font-figures">{formatCurrency(row.historical)}</span>
+                </td>
+                <td
+                  class="text-ink flex items-center justify-between gap-3 sm:table-cell sm:px-2 sm:py-1 sm:text-right"
+                >
+                  <span class="text-muted-foreground text-xs sm:hidden"
+                    >{startLabel} to {endLabel}</span
+                  >
+                  <span class="font-figures">{formatCurrency(row.projected)}</span>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
 
-    <div class="border-rule mt-4 border-t pt-3">
-      <h4 class="text-foreground text-xs font-semibold">What's in the projection</h4>
-      <dl class="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <div>
-          <dt class="text-muted-foreground text-xs">Bills</dt>
-          <dd class="font-figures text-foreground text-sm">
-            {formatCurrency(forecast.totals.bills)}
-          </dd>
-        </div>
-        <div>
-          <dt class="text-muted-foreground text-xs">Subscriptions</dt>
-          <dd class="font-figures text-foreground text-sm">
-            {formatCurrency(forecast.totals.subscriptions)}
-          </dd>
-        </div>
-        <div>
-          <dt class="text-muted-foreground text-xs">Utility bills</dt>
-          <dd class="font-figures text-foreground text-sm">
-            {formatCurrency(forecast.totals.utilities)}
-          </dd>
-        </div>
-        <div>
-          <dt class="text-muted-foreground text-xs">Other spending</dt>
-          <dd class="font-figures text-foreground text-sm">
-            {formatCurrency(forecast.totals.spending)}
-          </dd>
-        </div>
-        <div>
-          <dt class="text-muted-foreground text-xs">Wealth set aside</dt>
-          <dd class="font-figures text-foreground text-sm">
-            {formatCurrency(forecast.totals.wealth)}
-          </dd>
-        </div>
-      </dl>
-    </div>
-  </Card>
+      <div class="border-rule mt-4 border-t pt-3">
+        <h4 class="text-foreground text-xs font-semibold">What's in the projection</h4>
+        <dl class="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div>
+            <dt class="text-muted-foreground text-xs">Bills</dt>
+            <dd class="font-figures text-foreground text-sm">
+              {formatCurrency(forecast.totals.bills)}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-muted-foreground text-xs">Subscriptions</dt>
+            <dd class="font-figures text-foreground text-sm">
+              {formatCurrency(forecast.totals.subscriptions)}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-muted-foreground text-xs">Utility bills</dt>
+            <dd class="font-figures text-foreground text-sm">
+              {formatCurrency(forecast.totals.utilities)}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-muted-foreground text-xs">Other spending</dt>
+            <dd class="font-figures text-foreground text-sm">
+              {formatCurrency(forecast.totals.spending)}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-muted-foreground text-xs">Wealth set aside</dt>
+            <dd class="font-figures text-foreground text-sm">
+              {formatCurrency(forecast.totals.wealth)}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </Card>
+  {/if}
 
   <Card class="mt-4 p-4">
     <h3 class="text-foreground text-sm font-semibold">Projected cash flow</h3>
